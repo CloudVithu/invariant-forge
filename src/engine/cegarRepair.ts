@@ -2,7 +2,7 @@ import type { GovernanceModel } from '../types/governance';
 import { canonicalJson } from './ast';
 import { startsFrom } from './guardEval';
 import { brokenPaths, enumerateKnobs, type CandidateKnob } from './knobs';
-import { chvatalGreedy, solveMilp, type LinearRow, type MilpProblem } from './milpSolver';
+import { DEFAULT_MAX_RUNTIME_MS, chvatalGreedy, solveMilp, type LinearRow, type MilpProblem } from './milpSolver';
 import { verifyGovernanceModel, type VerificationResult, type Violation } from './modelChecker';
 import { applyMutations } from './mutations';
 import { replayTrace, violationPersists } from './witness';
@@ -46,6 +46,8 @@ export interface StrategyMetrics {
 
 export interface RepairResult {
   status: RepairStatus;
+  /** Why the result is INCONCLUSIVE; null otherwise. */
+  reason: string | null;
   initialViolations: number;
   iterations: RepairIteration[];
   selectedKnobs: CandidateKnob[];
@@ -63,16 +65,21 @@ export interface RepairResult {
     savingsVsNaivePercent: number;
     /** Null when the greedy baseline fails to repair the model, so its cost is not comparable. */
     savingsVsGreedy: number | null;
+    /** True when the time budget ran out before the baselines were computed; their figures are empty. */
+    baselinesSkipped: boolean;
   };
   runtimeMs: number;
 }
 
 export interface RepairOptions {
+  /** Counterexample rounds; defaults to 24. */
   maxIterations?: number;
+  /** Wall-clock budget for the whole repair; defaults to 3500 ms. */
+  maxRuntimeMs?: number;
   knobFilter?: (knob: CandidateKnob) => boolean;
 }
 
-const MAX_ITERATIONS = 8;
+const MAX_ITERATIONS = 24;
 /** From this iteration on, look past the current optimum to collect several cuts per solve. */
 const HARVEST_FROM = 2;
 const HARVEST_DEPTH = 8;
@@ -124,6 +131,7 @@ class RepairSession {
   constructor(
     readonly base: GovernanceModel,
     knobFilter: (knob: CandidateKnob) => boolean,
+    private readonly deadline: number,
   ) {
     for (const knob of enumerateKnobs(base)) if (knobFilter(knob)) this.pool.set(knob.id, knob);
   }
@@ -156,7 +164,11 @@ class RepairSession {
     if (!m) return null;
     const key = this.keyOf(list);
     let r = this.verdicts.get(key);
-    if (!r) this.verdicts.set(key, (r = verifyGovernanceModel(m)));
+    if (!r) {
+      r = verifyGovernanceModel(m, { deadline: this.deadline });
+      // A search cut short by the clock says nothing about this selection, so it is not remembered.
+      if (r.complete) this.verdicts.set(key, r);
+    }
     return r;
   }
 
@@ -379,15 +391,40 @@ function greedyRepair(session: RepairSession): string[] {
 }
 
 const NO_STRATEGY: StrategyMetrics = { knobIds: [], cost: 0, disruption: 0, brokenPaths: 0, residualViolations: 0, strandedProjects: [], repairs: true };
+const SKIPPED_STRATEGY: StrategyMetrics = { ...NO_STRATEGY, residualViolations: null, repairs: false };
+
+/** The proof is already in hand here; baselines are extra, so they give way to the time budget. */
+function compareStrategies(session: RepairSession, selected: string[], initial: Violation[], expired: () => boolean): RepairResult['comparison'] {
+  const optimal = session.metrics(selected);
+  const skipped = { optimal, naive: SKIPPED_STRATEGY, greedy: SKIPPED_STRATEGY, savingsVsNaive: 0, savingsVsNaivePercent: 0, savingsVsGreedy: null, baselinesSkipped: true };
+  if (expired()) return skipped;
+  const naive = session.metrics(session.naiveRevocation(initial));
+  if (expired()) return skipped;
+  const greedy = session.metrics(greedyRepair(session));
+  // A baseline measured after the deadline may rest on a cut-short search, so it is not reported.
+  if (expired()) return skipped;
+  return {
+    optimal,
+    naive,
+    greedy,
+    savingsVsNaive: naive.cost - optimal.cost,
+    savingsVsNaivePercent: naive.cost > 0 ? Math.round(((naive.cost - optimal.cost) / naive.cost) * 1000) / 10 : 0,
+    savingsVsGreedy: greedy.repairs ? greedy.cost - optimal.cost : null,
+    baselinesSkipped: false,
+  };
+}
 
 export function synthesizeRepair(input: GovernanceModel, options: RepairOptions = {}): RepairResult {
   const startedAt = performance.now();
   // Private copy: per-model caches stay valid whatever the caller does with its object.
   const model = structuredClone(input);
-  const initial = verifyGovernanceModel(model);
+  const budget = options.maxRuntimeMs ?? DEFAULT_MAX_RUNTIME_MS;
+  const deadline = startedAt + budget;
+  const expired = () => performance.now() >= deadline;
   const result: RepairResult = {
     status: 'ITERATION_LIMIT',
-    initialViolations: initial.violations.length,
+    reason: null,
+    initialViolations: 0,
     iterations: [],
     selectedKnobs: [],
     optimalCost: 0,
@@ -395,16 +432,24 @@ export function synthesizeRepair(input: GovernanceModel, options: RepairOptions 
     finalVerification: null,
     blocking: [],
     milp: { variables: 0, coveringRows: 0, packingRows: 0, nodesExplored: 0, runtimeMs: 0 },
-    comparison: { optimal: NO_STRATEGY, naive: NO_STRATEGY, greedy: NO_STRATEGY, savingsVsNaive: 0, savingsVsNaivePercent: 0, savingsVsGreedy: 0 },
+    comparison: { optimal: NO_STRATEGY, naive: NO_STRATEGY, greedy: NO_STRATEGY, savingsVsNaive: 0, savingsVsNaivePercent: 0, savingsVsGreedy: 0, baselinesSkipped: false },
     runtimeMs: 0,
   };
-  const finish = (status: RepairStatus): RepairResult => {
+  const finish = (status: RepairStatus, reason: string | null = null): RepairResult => {
     result.status = status;
+    result.reason = reason;
     result.runtimeMs = performance.now() - startedAt;
     return result;
   };
+  const outOfTime = () => finish('INCONCLUSIVE', `The ${budget} ms time budget ran out before a repair could be proven.`);
 
-  if (!initial.complete) return finish('INCONCLUSIVE');
+  if (model.inputGaps?.some((g) => g.blocksProof)) {
+    return finish('INCONCLUSIVE', 'The model has input gaps that block any proof, so no repair can be certified.');
+  }
+  if (expired()) return outOfTime();
+  const initial = verifyGovernanceModel(model, { deadline });
+  result.initialViolations = initial.violations.length;
+  if (!initial.complete) return expired() ? outOfTime() : finish('INCONCLUSIVE', 'The model is too large to verify completely.');
   const initiallyStranded = stranded(model, initial);
   if (initial.violations.length === 0 && initiallyStranded.length === 0) {
     result.patchedModel = model;
@@ -412,7 +457,7 @@ export function synthesizeRepair(input: GovernanceModel, options: RepairOptions 
     return finish('ALREADY_COMPLIANT');
   }
 
-  const session = new RepairSession(model, options.knobFilter ?? (() => true));
+  const session = new RepairSession(model, options.knobFilter ?? (() => true), deadline);
   let selection = new Set<string>();
   let verdict = initial;
   let lost = initiallyStranded;
@@ -421,12 +466,13 @@ export function synthesizeRepair(input: GovernanceModel, options: RepairOptions 
     ...projects.map((p) => session.addContinuityCut(p, at)),
   ];
 
-  const limit = Math.min(options.maxIterations ?? MAX_ITERATIONS, MAX_ITERATIONS);
+  const limit = Math.max(1, options.maxIterations ?? MAX_ITERATIONS);
   for (let iteration = 1; iteration <= limit; iteration++) {
+    if (expired()) return outOfTime();
     let fresh = addCuts(selection, verdict, lost);
     if (iteration >= HARVEST_FROM) {
       let probe = new Set(selection);
-      for (let depth = 0; depth < HARVEST_DEPTH; depth++) {
+      for (let depth = 0; depth < HARVEST_DEPTH && !expired(); depth++) {
         probe = new Set(probe);
         for (const cut of fresh) {
           const id = session.cheapestBlocker(cut, probe);
@@ -438,8 +484,9 @@ export function synthesizeRepair(input: GovernanceModel, options: RepairOptions 
       }
     }
 
+    if (expired()) return outOfTime();
     const { milp, knobs } = session.problem();
-    const solved = solveMilp(milp);
+    const solved = solveMilp({ ...milp, maxRuntimeMs: Math.max(0, deadline - performance.now()) });
     result.milp = {
       variables: milp.costs.length,
       coveringRows: milp.covering.length,
@@ -447,6 +494,7 @@ export function synthesizeRepair(input: GovernanceModel, options: RepairOptions 
       nodesExplored: result.milp.nodesExplored + solved.nodesExplored,
       runtimeMs: result.milp.runtimeMs + solved.runtimeMs,
     };
+    if (solved.timedOut) return outOfTime();
     if (!solved.feasible) {
       const impossible = session.cuts.filter((c) => c.requires.size === 0 && c.blockers.size === 0);
       result.blocking = [...new Set((impossible.length ? impossible : session.cuts).map((c) => c.source))].sort();
@@ -456,7 +504,8 @@ export function synthesizeRepair(input: GovernanceModel, options: RepairOptions 
     selection = new Set(knobs.filter((_, j) => solved.solution[j] === 1).map((k) => k.id));
     const patched = session.model(selection);
     const check = session.verify(selection);
-    if (!patched || !check || !check.complete) return finish('INCONCLUSIVE');
+    if (!patched || !check) return finish('INCONCLUSIVE', 'The selected mutations could not be applied together.');
+    if (!check.complete) return expired() ? outOfTime() : finish('INCONCLUSIVE', 'The patched model is too large to verify completely.');
     verdict = check;
     lost = stranded(patched, verdict);
     result.iterations.push({
@@ -474,17 +523,7 @@ export function synthesizeRepair(input: GovernanceModel, options: RepairOptions 
     result.optimalCost = solved.optimalCost;
     result.patchedModel = patched;
     result.finalVerification = verdict;
-    const optimal = session.metrics([...selection]);
-    const naive = session.metrics(session.naiveRevocation(initial.violations));
-    const greedy = session.metrics(greedyRepair(session));
-    result.comparison = {
-      optimal,
-      naive,
-      greedy,
-      savingsVsNaive: naive.cost - optimal.cost,
-      savingsVsNaivePercent: naive.cost > 0 ? Math.round(((naive.cost - optimal.cost) / naive.cost) * 1000) / 10 : 0,
-      savingsVsGreedy: greedy.repairs ? greedy.cost - optimal.cost : null,
-    };
+    result.comparison = compareStrategies(session, [...selection], initial.violations, expired);
     return finish('REPAIRED');
   }
   return finish('ITERATION_LIMIT');

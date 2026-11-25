@@ -57,6 +57,7 @@ export function relevantFields(model: GovernanceModel): Relevance {
   for (const rule of allRules(model)) {
     if (rule.ruleKey === 'system:user-is-assignee') r.assignee = true;
     if (rule.ruleKey === 'system:user-custom-field') r.approver = true;
+    if (rule.ruleKey === 'system:user-is-reporter') r.reporter = true;
     if (rule.ruleKey === 'system:value-field-condition') {
       if (rule.parameters.field === 'assignee') r.assignee = true;
       if (rule.parameters.field === 'approver') r.approver = true;

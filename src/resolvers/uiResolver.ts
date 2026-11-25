@@ -1,0 +1,495 @@
+import { scanConfluencePagesExposure, scanIssueConfluenceLinks } from '../adapters/confluenceAdapter';
+import { fetchGroupMembers } from '../adapters/jiraDirectory';
+import {
+  buildJiraPatchPreviewAndApply,
+  loadIssueHistory,
+  scanLiveJiraGovernance,
+  seedDemoWorkflowToJira,
+  verifyCallerPermissions,
+  type CallerPermissions,
+  type LiveSource,
+} from '../adapters/jiraGovernanceAdapter';
+import { asUserApi, jira, required, route, type ProductApi } from '../adapters/productApi';
+import { BLUEPRINT_IDS, loadBlueprint, parseBlueprintId } from '../blueprints';
+import { synthesizeRepair, type RepairResult } from '../engine/cegarRepair';
+import { evalTransition, securityConfigured, startsFrom, Tri } from '../engine/guardEval';
+import { verifyGovernanceModel, type VerificationResult } from '../engine/modelChecker';
+import {
+  decideTransition,
+  loadBlueprintAction,
+  repairAction,
+  saveWorkingModel,
+  storeKeys,
+  traceAction,
+  verifyAction,
+  type ModelStore,
+  type ValidatorMode,
+  type WorkingMeta,
+} from '../services/actions';
+import { analyzeAuthorship, selfApprovalReason, type IssueHistory } from '../services/changelogSod';
+import type { GovernanceModel } from '../types/governance';
+
+export const UI_RESOLVER_KEYS = [
+  'verify',
+  'trace',
+  'repair',
+  'loadBlueprint',
+  'getBootstrapState',
+  'selectModelSource',
+  'runMilpRepair',
+  'applyMilpRepair',
+  'seedDemoWorkflow',
+  'setValidatorMode',
+  'getIssueCompliancePanel',
+] as const;
+
+export type UiResolverKey = (typeof UI_RESOLVER_KEYS)[number];
+
+export interface UiRequest {
+  payload: any;
+  /** The caller, taken from the invocation context only. */
+  accountId: string | null;
+  context: any;
+}
+
+export interface UiDependencies {
+  store: ModelStore;
+  api?: () => ProductApi;
+  now?: () => Date;
+}
+
+/** Forge UI invocations are limited to 25 s, so the heavy work gets explicit budgets. */
+const VERIFY_BUDGET_MS = 12_000;
+const REPAIR_BUDGET_MS = 8_000;
+const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,19}$/i;
+const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,19}-\d{1,10}$/i;
+
+type Failure = { ok: false; error: string };
+const fail = (error: string, extra: Record<string, unknown> = {}) => ({ ok: false as const, error, ...extra });
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+const verify = (model: GovernanceModel): VerificationResult => verifyGovernanceModel(model, { deadline: performance.now() + VERIFY_BUDGET_MS });
+
+function blueprintCatalog() {
+  return BLUEPRINT_IDS.map((id) => {
+    const m = loadBlueprint(id);
+    return {
+      id,
+      title: m.title,
+      framework: m.framework,
+      projects: m.projects.map((p) => p.projectKey),
+      users: m.users.length,
+      statuses: m.statuses.length,
+      transitions: m.transitions.length,
+    };
+  });
+}
+
+function stringList(value: unknown, pattern: RegExp, what: string, max: number): string[] | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value) || value.length > max || !value.every((v) => typeof v === 'string' && pattern.test(v))) {
+    throw new Error(`Invalid ${what}.`);
+  }
+  return value as string[];
+}
+
+export function createUiHandlers({ store, api = asUserApi, now = () => new Date() }: UiDependencies): Record<UiResolverKey, (request: UiRequest) => Promise<unknown>> {
+  /** Wraps a handler that needs a signed-in caller and must answer with an error object, never a throw. */
+  const signedIn =
+    (handler: (accountId: string, request: UiRequest) => Promise<unknown>) =>
+    async (request: UiRequest): Promise<unknown> => {
+      if (!request.accountId) return fail('A signed-in user is required.');
+      try {
+        return await handler(request.accountId, request);
+      } catch (error) {
+        return fail(message(error));
+      }
+    };
+
+  async function callerOrNone(accountId: string): Promise<CallerPermissions & { warning?: string }> {
+    try {
+      return await verifyCallerPermissions(api());
+    } catch (error) {
+      return { isJiraAdmin: false, canBrowse: false, accountId, displayName: '', warning: message(error) };
+    }
+  }
+
+  async function requireAdmin(what: string): Promise<void> {
+    if (!(await verifyCallerPermissions(api())).isJiraAdmin) throw new Error(`${what} needs the Administer Jira permission.`);
+  }
+
+  const modeOf = async (projectKey: string): Promise<ValidatorMode> =>
+    (await store.get<ValidatorMode>(storeKeys.validatorMode(projectKey))) === 'audit-open' ? 'audit-open' : 'enforce-closed';
+
+  /** Makes a scanned configuration the one the validator enforces. Callers must have checked admin. */
+  async function saveEnforcedModel(model: GovernanceModel, result: VerificationResult): Promise<string[]> {
+    const keys = model.projects.map((p) => p.projectKey);
+    for (const projectKey of keys) {
+      await store.set(storeKeys.live(projectKey), model);
+      await store.set(storeKeys.liveMeta(projectKey), { scannedAt: now().toISOString(), digest: result.certificate?.digest ?? null });
+    }
+    return keys;
+  }
+
+  const metaOf = async (accountId: string, model: GovernanceModel): Promise<WorkingMeta> =>
+    (await store.get<WorkingMeta>(storeKeys.workingMeta(accountId))) ?? {
+      source: model.framework === 'CUSTOM_LIVE' ? 'live' : model.modelId.replace(/^blueprint-/, ''),
+      simulated: false,
+      appliedLive: false,
+    };
+
+  /** The caller's working model, seeding SOX on first use so that no screen starts empty. */
+  async function workingModel(accountId: string): Promise<{ model: GovernanceModel; verification: VerificationResult; notice?: string }> {
+    let notice: string | undefined;
+    const stored = await store.get(storeKeys.working(accountId));
+    if (stored) {
+      try {
+        return { model: stored, verification: verify(stored) };
+      } catch (error) {
+        notice = `Your stored model could not be read (${message(error)}), so the SOX example was loaded.`;
+      }
+    }
+    const model = loadBlueprint('sox');
+    await saveWorkingModel(store, accountId, model, { source: 'sox', simulated: false, appliedLive: false });
+    return { model, verification: verify(model), notice };
+  }
+
+  const liveSourceFor = async (accountId: string, model: GovernanceModel) =>
+    model.framework === 'CUSTOM_LIVE' ? await store.get<LiveSource>(storeKeys.liveSource(accountId)) : undefined;
+
+  const repairWorking = (model: GovernanceModel): RepairResult => synthesizeRepair(model, { maxRuntimeMs: REPAIR_BUDGET_MS });
+
+  const handlers: Record<UiResolverKey, (request: UiRequest) => Promise<unknown>> = {
+    verify: ({ payload, accountId }) => verifyAction(store, accountId, payload),
+    trace: ({ payload, accountId }) => traceAction(store, accountId, payload),
+    repair: ({ payload, accountId }) => repairAction(store, accountId, payload),
+    loadBlueprint: ({ payload, accountId }) => loadBlueprintAction(store, accountId, payload),
+
+    getBootstrapState: signedIn(async (accountId) => {
+      const caller = await callerOrNone(accountId);
+      const { model, verification, notice } = await workingModel(accountId);
+      const enforcement =
+        model.framework === 'CUSTOM_LIVE'
+          ? await Promise.all(
+              model.projects.map(async ({ projectKey }) => ({
+                projectKey,
+                mode: await modeOf(projectKey),
+                hasEnforcedModel: (await store.get(storeKeys.live(projectKey))) !== undefined,
+              })),
+            )
+          : [];
+      return {
+        ok: true,
+        caller,
+        origin: await metaOf(accountId, model),
+        model,
+        verification,
+        blueprints: blueprintCatalog(),
+        enforcement,
+        ...(notice ? { notice } : {}),
+      };
+    }),
+
+    selectModelSource: signedIn(async (accountId, { payload }) => {
+      const source = String(payload.source ?? '');
+      const projectKeys = stringList(payload.projectKeys, PROJECT_KEY, 'projectKeys', 25);
+      const confluencePageIds = stringList(payload.confluencePageIds, /^\d{1,20}$/, 'confluencePageIds', 20);
+      if (source !== 'live') {
+        const id = (BLUEPRINT_IDS as string[]).includes(source) ? parseBlueprintId(source) : null;
+        if (!id) return fail(`Unknown source "${source}". Use ${BLUEPRINT_IDS.join(', ')} or live.`);
+        const model = loadBlueprint(id);
+        const origin: WorkingMeta = { source: id, simulated: false, appliedLive: false };
+        await saveWorkingModel(store, accountId, model, origin);
+        return { ok: true, origin, model, verification: verify(model) };
+      }
+
+      const caller = await verifyCallerPermissions(api());
+      const scan = await scanLiveJiraGovernance({ projectKeys: projectKeys?.map((k) => k.toUpperCase()), confluencePageIds }, api());
+      const verification = verify(scan.model);
+      const origin: WorkingMeta = { source: 'live', simulated: false, appliedLive: false };
+      await saveWorkingModel(store, accountId, scan.model, origin);
+      await store.set(storeKeys.liveSource(accountId), scan.source);
+
+      let enforcement: { savedProjects: string[]; reason?: string };
+      if (!caller.isJiraAdmin) {
+        enforcement = { savedProjects: [], reason: "Only a Jira administrator's scan becomes the enforced model." };
+      } else if (!verification.complete || scan.model.inputGaps?.some((g) => g.blocksProof)) {
+        enforcement = { savedProjects: [], reason: 'The scan has gaps that block any proof, so the enforced model was left unchanged.' };
+      } else {
+        enforcement = { savedProjects: await saveEnforcedModel(scan.model, verification) };
+      }
+      return {
+        ok: true,
+        origin,
+        model: scan.model,
+        verification,
+        scan: { warnings: scan.warnings, excludedProjects: scan.excludedProjects, classifications: scan.classifications },
+        enforcement,
+      };
+    }),
+
+    runMilpRepair: signedIn(async (accountId) => {
+      const { model } = await workingModel(accountId);
+      const repair = repairWorking(model);
+      const preview =
+        repair.status === 'REPAIRED'
+          ? await buildJiraPatchPreviewAndApply(model, repair.selectedKnobs, false, { source: await liveSourceFor(accountId, model) })
+          : null;
+      return { ok: true, origin: await metaOf(accountId, model), repair, preview };
+    }),
+
+    applyMilpRepair: signedIn(async (accountId, { payload }) => {
+      const applyLive = payload.applyLive === true;
+      const current = (await workingModel(accountId)).model;
+      const meta = await metaOf(accountId, current);
+      // After a simulation the working model is already patched; the patch must be rebuilt from what came before.
+      const base = (meta.simulated ? await store.get(storeKeys.repairBase(accountId)) : undefined) ?? current;
+      if (applyLive) {
+        if (base.framework !== 'CUSTOM_LIVE') return fail('Only a model from a live scan can be applied to Jira.', { appliedLive: false });
+        await requireAdmin('Applying changes to Jira');
+      }
+      const repair = repairWorking(base);
+      if (repair.status !== 'REPAIRED') {
+        const why =
+          repair.status === 'ALREADY_COMPLIANT' ? 'The model is already compliant; there is nothing to apply.' : `No verified patch: ${repair.status}. ${repair.reason ?? ''}`.trim();
+        return fail(why, { appliedLive: false, status: repair.status, blocking: repair.blocking });
+      }
+      const source = await liveSourceFor(accountId, base);
+      const preview = await buildJiraPatchPreviewAndApply(base, repair.selectedKnobs, applyLive, { api: api(), source });
+      const patched = repair.patchedModel!;
+
+      const simulate = async () => {
+        await store.set(storeKeys.repairBase(accountId), base);
+        await saveWorkingModel(store, accountId, patched, { source: meta.source, simulated: true, appliedLive: false });
+      };
+      if (!applyLive) {
+        await simulate();
+        return {
+          ok: true,
+          appliedLive: false,
+          simulated: true,
+          model: patched,
+          verification: repair.finalVerification,
+          preview,
+          note: 'Simulation only: nothing changed in Jira and the enforced model is unchanged.',
+        };
+      }
+      if (!preview.appliedLive) return fail(preview.reason ?? 'Nothing was applied.', { appliedLive: false, preview });
+
+      // Enforce what Jira now holds, never the proposal: manual steps may still be outstanding.
+      const actual = preview.rescanned;
+      let live: VerificationResult | null = null;
+      let enforcementUpdated = false;
+      if (actual) {
+        live = verify(actual.model);
+        await store.set(storeKeys.liveSource(accountId), actual.source);
+        if (live.complete && !actual.model.inputGaps?.some((g) => g.blocksProof)) {
+          await saveEnforcedModel(actual.model, live);
+          enforcementUpdated = true;
+        }
+      }
+      const manualSteps = preview.operations.filter((o) => o.status === 'manual');
+      const settled = actual !== undefined && live !== null && live.violations.length === 0 && manualSteps.length === 0;
+      if (settled) await saveWorkingModel(store, accountId, actual.model, { source: 'live', simulated: false, appliedLive: true });
+      else {
+        await store.set(storeKeys.repairBase(accountId), actual?.model ?? base);
+        await saveWorkingModel(store, accountId, patched, { source: meta.source, simulated: true, appliedLive: true });
+      }
+      return {
+        ok: true,
+        appliedLive: true,
+        simulated: !settled,
+        model: settled ? actual.model : patched,
+        verification: settled ? live : repair.finalVerification,
+        live: { verification: live, manualSteps, enforcementUpdated, note: preview.reason },
+        preview,
+      };
+    }),
+
+    seedDemoWorkflow: signedIn(async (_accountId, { payload }) => {
+      const id = parseBlueprintId(String(payload.blueprintId ?? ''));
+      return id ? seedDemoWorkflowToJira(id, api()) : fail(`Unknown blueprint. Use one of: ${BLUEPRINT_IDS.join(', ')}.`);
+    }),
+
+    setValidatorMode: signedIn(async (_accountId, { payload }) => {
+      const projectKey = String(payload.projectKey ?? '').toUpperCase();
+      const mode = payload.mode;
+      if (!PROJECT_KEY.test(projectKey)) return fail('Invalid projectKey.');
+      if (mode !== 'enforce-closed' && mode !== 'audit-open') return fail('mode must be enforce-closed or audit-open.');
+      await requireAdmin('Changing enforcement');
+      await store.set(storeKeys.validatorMode(projectKey), mode);
+      return { ok: true, projectKey, mode };
+    }),
+
+    getIssueCompliancePanel: async ({ payload, accountId, context }) => {
+      if (!accountId) return fail('A signed-in user is required.');
+      try {
+        return await issuePanel(store, api(), accountId, String(payload.issueKey ?? context?.extension?.issue?.key ?? ''), modeOf);
+      } catch (error) {
+        return fail(message(error));
+      }
+    },
+  };
+  return handlers;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Issue panel
+// ---------------------------------------------------------------------------------------------------
+
+export interface PanelPage {
+  pageId: string;
+  title: string;
+  state: 'EXPOSED' | 'POSSIBLY_EXPOSED' | 'RESTRICTED_TO_CLEARED' | 'UNVERIFIED';
+  exposedGroups: string[];
+}
+
+const EXTERNAL_GROUP = /contractor|vendor|external|partner|outsourc|guest/i;
+
+async function linkedPageExposure(api: ProductApi, issueKey: string, model: GovernanceModel | undefined) {
+  const linked = await scanIssueConfluenceLinks(issueKey, api);
+  const warnings = [...linked.warnings];
+  if (linked.pageIds.length === 0) return { pages: [] as PanelPage[], warnings };
+  const exposure = await scanConfluencePagesExposure(linked.pageIds, api);
+  warnings.push(...exposure.warnings);
+
+  const verdicts = new Map<string, Promise<'uncleared' | 'cleared' | 'unknown'>>();
+  const classify = (group: string) => {
+    let verdict = verdicts.get(group);
+    if (!verdict) {
+      const known = model?.users.filter((u) => u.groups.includes(group)) ?? [];
+      verdict = known.length
+        ? Promise.resolve(known.some((u) => !u.clearedForPhiAndFinancials) ? 'uncleared' : 'cleared')
+        : fetchGroupMembers(api, group, 2).then(({ members, status, truncated }) => {
+            if (EXTERNAL_GROUP.test(group) && members.length) return 'uncleared';
+            if (status || truncated) return 'unknown';
+            return members.some((m) => m.accountType === 'customer') ? 'uncleared' : 'cleared';
+          });
+      verdicts.set(group, verdict);
+    }
+    return verdict;
+  };
+
+  const pages: PanelPage[] = [];
+  for (const { pageId, title } of linked.links) {
+    const link = exposure.links.find((l) => l.pageId === pageId);
+    if (!link) {
+      pages.push({ pageId, title, state: 'UNVERIFIED', exposedGroups: [] });
+      continue;
+    }
+    const results = await Promise.all(link.allowedGroups.map(async (g) => ({ g, verdict: await classify(g) })));
+    const exposedGroups = results.filter((r) => r.verdict === 'uncleared').map((r) => r.g);
+    const unknown =
+      results.some((r) => r.verdict === 'unknown') || exposure.unresolvedPageIds.includes(pageId) || (exposure.userReaders[pageId]?.length ?? 0) > 0;
+    const exposed = link.anonymousAccess || exposedGroups.length > 0;
+    pages.push({
+      pageId,
+      title: link.title,
+      state: exposed ? (link.viewersUpperBound ? 'POSSIBLY_EXPOSED' : 'EXPOSED') : unknown ? 'UNVERIFIED' : 'RESTRICTED_TO_CLEARED',
+      exposedGroups,
+    });
+  }
+  return { pages, warnings };
+}
+
+async function issuePanel(
+  store: ModelStore,
+  api: ProductApi,
+  accountId: string,
+  issueKey: string,
+  modeOf: (projectKey: string) => Promise<ValidatorMode>,
+): Promise<unknown | Failure> {
+  if (!ISSUE_KEY.test(issueKey)) return fail('Invalid issue key.');
+  // Read as the user first: someone who cannot see the issue learns nothing about it.
+  const issue = required(await jira(api, route`/rest/api/3/issue/${issueKey}?fields=status,security,assignee,reporter,creator,project`), `issue ${issueKey}`);
+  const fields = issue.fields ?? {};
+  const projectKey: string = fields.project?.key ?? issueKey.slice(0, issueKey.lastIndexOf('-'));
+  const statusId = String(fields.status?.id ?? '');
+  const model = await store.get(storeKeys.live(projectKey));
+  const liveMeta = await store.get<{ scannedAt: string }>(storeKeys.liveMeta(projectKey));
+  const verification = model ? verify(model) : null;
+  const mode = await modeOf(projectKey);
+
+  const violations = verification?.violations.filter((v) => v.projectKeys.length === 0 || v.projectKeys.includes(projectKey)) ?? [];
+  const certificate = {
+    status: !verification ? 'NO_LIVE_MODEL' : verification.certificate ? 'PROVEN' : violations.length ? 'VIOLATIONS' : 'INCOMPLETE',
+    digest: verification?.certificate?.digest ?? null,
+    soundness: verification?.certificate?.soundness ?? null,
+    violationCount: violations.length,
+    invariants: [...new Set(violations.map((v) => v.invariant))],
+    scannedAt: liveMeta?.scannedAt ?? null,
+    mode,
+  };
+
+  let history: IssueHistory | null = null;
+  let historyError = '';
+  try {
+    history = await loadIssueHistory(issueKey, api);
+  } catch (error) {
+    historyError = message(error);
+  }
+
+  let sod: { canCurrentUserApprove: boolean | null; reason: string; priorSubmitters: Array<{ accountId: string; displayName: string; transitionName: string; at: string }> };
+  if (!model || !verification) {
+    sod = { canCurrentUserApprove: null, reason: 'No enforced governance model exists for this project, so approval rights are not assessed.', priorSubmitters: [] };
+  } else if (!history) {
+    sod = { canCurrentUserApprove: null, reason: `The issue history could not be read: ${historyError}`, priorSubmitters: [] };
+  } else {
+    const authorship = analyzeAuthorship(history, model);
+    const priorSubmitters = authorship.currentSubmitters.map(({ accountId: id, displayName, transitionName, at }) => ({ accountId: id, displayName, transitionName, at }));
+    const approvals = model.transitions.filter((t) => t.type !== 'initial' && t.transitionClass === 'approve' && startsFrom(t, statusId));
+    if (approvals.length === 0) {
+      sod = { canCurrentUserApprove: null, reason: 'No approval is pending in the current status.', priorSubmitters };
+    } else {
+      const user = model.users.find((u) => u.accountId === accountId);
+      let allowed = false;
+      let reason = '';
+      for (const t of approvals) {
+        // The same decision the validator makes, plus whether the configuration lets this user try.
+        const gate = await decideTransition(
+          store,
+          { issueKey, projectKey, fromStatusId: statusId, toStatusId: t.toStatusId, actorAccountId: accountId },
+          async () => history!,
+          verification,
+        );
+        const permitted =
+          user !== undefined &&
+          [true, false].some(
+            (isApprover) =>
+              evalTransition(model, t, {
+                user,
+                projectKey,
+                statusId,
+                isAssignee: fields.assignee?.accountId === accountId,
+                isApprover,
+                isReporter: fields.reporter?.accountId === accountId,
+                assigneeEmpty: !fields.assignee,
+                approverEmpty: !isApprover,
+                resolutionSet: false,
+                securityActive: securityConfigured(model) && Boolean(fields.security),
+              }) !== Tri.FALSE,
+          );
+        if (gate.result && permitted) {
+          allowed = true;
+          reason = `You may execute "${t.name}": nothing in this issue's history or the verified configuration forbids it.`;
+          break;
+        }
+        reason = gate.result
+          ? `The verified configuration does not let you execute "${t.name}".`
+          : (selfApprovalReason(model, authorship, accountId, issueKey) ?? gate.errorMessage ?? '');
+      }
+      sod = { canCurrentUserApprove: allowed, reason, priorSubmitters };
+    }
+  }
+
+  return {
+    ok: true,
+    issueKey,
+    projectKey,
+    status: { id: statusId, name: fields.status?.name ?? '', category: fields.status?.statusCategory?.key ?? '' },
+    security: { secured: Boolean(fields.security), levelName: fields.security?.name ?? null },
+    sod,
+    confluence: await linkedPageExposure(api, issueKey, model),
+    certificate,
+  };
+}

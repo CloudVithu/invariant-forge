@@ -23,6 +23,8 @@ export interface MilpProblem {
   covering: LinearRow[];
   /** Rows of A_pack z <= b_pack. */
   packing: LinearRow[];
+  /** Wall-clock budget; the search stops and reports timedOut when it is spent. */
+  maxRuntimeMs?: number;
 }
 
 export interface MilpSolution {
@@ -33,7 +35,14 @@ export interface MilpSolution {
   solution: number[];
   nodesExplored: number;
   runtimeMs: number;
+  /**
+   * True when the budget ran out. Nothing is then proven: a returned solution satisfies every row but
+   * may not be optimal, and feasible=false does not mean infeasible.
+   */
+  timedOut: boolean;
 }
+
+export const DEFAULT_MAX_RUNTIME_MS = 3500;
 
 export interface GreedySolution {
   feasible: boolean;
@@ -112,6 +121,8 @@ export function solveMilp(p: MilpProblem): MilpSolution {
   let best: number[] | null = null;
   let bestCost = Infinity;
   let nodesExplored = 0;
+  const deadline = startedAt + (p.maxRuntimeMs ?? DEFAULT_MAX_RUNTIME_MS);
+  let timedOut = false;
 
   /**
    * Admissible lower bound on the cost still to be paid by free variables, from the unmet rows alone
@@ -157,7 +168,12 @@ export function solveMilp(p: MilpProblem): MilpSolution {
   }
 
   function branch(spent: number): void {
-    nodesExplored++;
+    if (timedOut) return;
+    // Reading the clock on every node would cost more than most nodes do.
+    if (nodesExplored++ % 512 === 0 && performance.now() > deadline) {
+      timedOut = true;
+      return;
+    }
     if (spent >= bestCost - EPS) return;
 
     // Unmet row with the fewest free helpers; some helper must be 1, so branching there is complete.
@@ -215,6 +231,7 @@ export function solveMilp(p: MilpProblem): MilpSolution {
     solution,
     nodesExplored,
     runtimeMs: performance.now() - startedAt,
+    timedOut,
   };
 }
 

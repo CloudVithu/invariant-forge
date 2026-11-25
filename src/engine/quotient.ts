@@ -52,6 +52,7 @@ export function collectReferences(model: GovernanceModel): ModelReferences {
   for (const rule of allRules(model)) {
     if (rule.ruleKey === 'system:user-in-group') parameterList(rule, 'groupName').forEach((g) => groups.add(g));
     if (rule.ruleKey === 'system:user-in-project-role') parameterList(rule, 'roleKey').forEach((r) => roles.add(r));
+    if (rule.ruleKey === 'system:user-is-account') parameterList(rule, 'accountId').forEach((a) => accountIds.add(a));
   }
   for (const s of model.statuses) s.transitionAllowedGroupsOverride?.forEach((g) => groups.add(g));
   for (const p of model.projects) p.requiredAuthorizedPaths.forEach((path) => groups.add(path.archetypeGroup));

@@ -38,6 +38,8 @@ export type ConditionRuleKey =
   | 'system:user-custom-field'
   | 'system:check-permission-validator'
   | 'system:value-field-condition'
+  | 'system:user-is-reporter'
+  | 'system:user-is-account'
   | 'opaque:custom';
 
 /**
@@ -46,7 +48,8 @@ export type ConditionRuleKey =
  *  - user-in-project-role: roleKey (evaluated in the issue's project)
  *  - check-permission-validator: permissionKey
  *  - value-field-condition: field, value ('EMPTY' for unset), comparator ('=' default, or '!=')
- *  - user-is-assignee, user-custom-field, opaque:custom: none read by the engine
+ *  - user-is-account: accountId
+ *  - user-is-assignee, user-is-reporter, user-custom-field, opaque:custom: none read by the engine
  */
 export interface ConditionRule {
   kind: 'rule';
@@ -132,6 +135,8 @@ export interface ConfluenceLinkExposureSpec {
   /** Effective viewer groups. Ingestion must expand an unrestricted page to its space's groups. */
   allowedGroups: string[];
   anonymousAccess: boolean;
+  /** True when the page is view-restricted to an unknown subset of `allowedGroups`. */
+  viewersUpperBound?: boolean;
 }
 
 export type PermissionKey = 'BROWSE_PROJECTS' | 'EDIT_ISSUES' | 'TRANSITION_ISSUES' | 'ASSIGN_ISSUES';
@@ -148,4 +153,13 @@ export interface GovernanceModel {
   transitions: WorkflowTransitionSpec[];
   projects: ProjectContextSpec[];
   confluenceLinks: ConfluenceLinkExposureSpec[];
+  /** Configuration a live scan could not read or express. Absent for hand-authored models. */
+  inputGaps?: InputGap[];
+}
+
+export interface InputGap {
+  code: string;
+  message: string;
+  /** True when the gap could hide a violation, so no proof certificate may be issued. */
+  blocksProof: boolean;
 }

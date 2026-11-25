@@ -100,7 +100,8 @@ export type WarningCode =
   | 'VACUOUS_APPROVAL'
   | 'UNLISTED_CONFLUENCE_VIEWERS'
   | 'MULTIPLE_WORKFLOWS'
-  | 'STATE_LIMIT';
+  | 'STATE_LIMIT'
+  | 'INPUT_GAP';
 
 export interface VerificationWarning {
   code: WarningCode;
@@ -114,6 +115,7 @@ export interface ProofCertificate {
   /**
    * 'modulo-opaque-rules' when the model contains undecidable rules. Safety invariants are then still
    * over-approximated, but absence of deadlock is not established for statuses that depend on them.
+   * The same value marks a live scan with non-blocking input gaps: see the INPUT_GAP warnings.
    */
   soundness: 'exact' | 'modulo-opaque-rules';
   checkedInvariants: InvariantId[];
@@ -142,6 +144,8 @@ export interface VerifyOptions {
   environment?: 'quotient' | 'all';
   /** Upper bound on explored product states over the whole run. */
   maxStates?: number;
+  /** performance.now() value after which the search is abandoned, exactly like the state limit. */
+  deadline?: number;
 }
 
 const DEFAULT_MAX_STATES = 3_000_000;
@@ -244,6 +248,7 @@ class Exploration {
     private readonly projectKey: string | null,
     private readonly relevant: Relevance,
     private readonly budget: number,
+    private readonly deadline: number,
   ) {
     const n = actors.length + 1;
     this.dimA = relevant.assignee ? n : 1;
@@ -561,6 +566,10 @@ class Exploration {
     const count = this.actors.length;
     const bits = new Array<number>(count);
     for (let node = 0; node < this.codes.length && !this.truncated; node++) {
+      if (node % 64 === 0 && performance.now() > this.deadline) {
+        this.truncated = true;
+        break;
+      }
       const d = this.decode(this.codes[node]);
       this.reachedStatuses.add(this.model.statuses[d.s].id);
       for (let actor = 0; actor < count; actor++) bits[actor] = Exploration.bits(actor, d);
@@ -676,11 +685,13 @@ function staticFindings(model: GovernanceModel): { violations: Violation[]; warn
       key: `INV-PHI-04|confluence|${link.pageId}`,
       invariant: 'INV-PHI-04',
       title: 'Confidential flow linked to an exposed Confluence page',
-      description: `Page "${link.title}" is attached to a confidential flow, but ${how}.`,
+      description: `Page "${link.title}" is attached to a confidential flow, but ${how}.${
+        link.viewersUpperBound ? ' The page is view-restricted to an unreadable subset, so this is an upper bound on its viewers.' : ''
+      }`,
       goal: { kind: 'confluence' },
       subject: { pageId: link.pageId },
       projectKeys,
-      conditional: false,
+      conditional: link.viewersUpperBound === true,
       witness: [
         {
           stepIndex: 1,
@@ -708,6 +719,7 @@ function staticFindings(model: GovernanceModel): { violations: Violation[]; warn
       });
     }
   }
+  for (const gap of model.inputGaps ?? []) warnings.push({ code: 'INPUT_GAP', message: gap.message });
   const workflows = [...new Set(model.projects.map((p) => p.workflowId))];
   if (workflows.length > 1) {
     warnings.push({
@@ -724,6 +736,7 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
   const q = buildQuotient(model);
   const relevant = relevantFields(model);
   const maxStates = options.maxStates ?? DEFAULT_MAX_STATES;
+  const deadline = options.deadline ?? Infinity;
   const { violations: fixed, warnings } = staticFindings(model);
   const found = new Map<string, Violation>(fixed.map((v) => [v.key, v]));
   const fired = new Set<string>();
@@ -740,7 +753,7 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
         options.environment === 'all'
           ? model.users.filter((u) => u.accountId !== candidate.accountId)
           : colleaguesOf(q, own, candidate, relevant);
-      const run = new Exploration(model, [candidate, ...colleagues], own, context.projectKey, relevant, maxStates - explored);
+      const run = new Exploration(model, [candidate, ...colleagues], own, context.projectKey, relevant, maxStates - explored, deadline);
       run.run();
       explored += run.stateCount;
       run.firedTransitions.forEach((id) => fired.add(id));
@@ -800,15 +813,16 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
       (a.key < b.key ? -1 : 1),
   );
   const quotientClassCount = q.archetypes.length;
+  const gaps = model.inputGaps ?? [];
   const certificate: ProofCertificate | null =
-    violations.length === 0 && complete
+    violations.length === 0 && complete && !gaps.some((g) => g.blocksProof)
       ? {
           algorithm: 'SHA-256',
           verdict: 'UNSAT',
           digest: createHash('sha256')
             .update(canonicalJson({ model, checkedInvariants: CHECKED_INVARIANTS, quotientClassCount, exploredProductStates: explored }))
             .digest('hex'),
-          soundness: allRules(model).some((r) => isUndecidableRule(model, r)) ? 'modulo-opaque-rules' : 'exact',
+          soundness: gaps.length > 0 || allRules(model).some((r) => isUndecidableRule(model, r)) ? 'modulo-opaque-rules' : 'exact',
           checkedInvariants: CHECKED_INVARIANTS,
           quotientClassCount,
           exploredProductStates: explored,

@@ -181,6 +181,10 @@ function evalRule(model: GovernanceModel, rule: ConditionRule, f: Facts, via?: D
       return fromBool(f.isAssignee);
     case 'system:user-custom-field':
       return fromBool(f.isApprover);
+    case 'system:user-is-reporter':
+      return fromBool(f.isReporter);
+    case 'system:user-is-account':
+      return fromBool(parameterList(rule, 'accountId').includes(f.user.accountId));
     case 'system:check-permission-validator': {
       const key = rule.parameters.permissionKey;
       return key in model.permissionGrants
@@ -349,6 +353,10 @@ export function describeRule(rule: ConditionRule): string {
       return 'is the assignee';
     case 'system:user-custom-field':
       return 'named in the approver field';
+    case 'system:user-is-reporter':
+      return 'is the reporter';
+    case 'system:user-is-account':
+      return `is the named user ${parameterList(rule, 'accountId').join(' or ')}`;
     case 'system:check-permission-validator':
       return `holds ${p.permissionKey}`;
     case 'system:value-field-condition':

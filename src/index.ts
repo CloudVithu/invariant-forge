@@ -1,37 +1,47 @@
 import kvs from '@forge/kvs';
 import Resolver from '@forge/resolver';
+import { loadIssueHistory } from './adapters/jiraGovernanceAdapter';
+import { asAppApi } from './adapters/productApi';
+import { createUiHandlers, UI_RESOLVER_KEYS } from './resolvers/uiResolver';
 import {
   evaluateTransition,
   loadBlueprintAction,
   repairAction as repair,
   traceAction as trace,
   verifyAction as verify,
-  type ModelStore,
   type ValidatorEvent,
 } from './services/actions';
-import type { GovernanceModel } from './types/governance';
+import { createKvStore } from './services/kvStore';
 
-const store: ModelStore = {
-  get: (key) => kvs.get<GovernanceModel>(key),
-  set: (key, model) => kvs.set(key, model),
-};
+const store = createKvStore(kvs);
 
-/** Second argument Forge passes to action functions. Identity is read only from here, never from inputs. */
-interface InvocationContext {
+/**
+ * Second argument Forge passes to functions. Rovo agent actions carry `principal`; other invocations
+ * carry `accountId` directly. Identity is read only from here, never from inputs.
+ */
+export interface InvocationContext {
   principal?: { accountId?: string };
+  accountId?: string;
 }
 
-const callerOf = (context?: InvocationContext): string | null => context?.principal?.accountId ?? null;
+export const callerOf = (context?: InvocationContext): string | null => context?.principal?.accountId ?? context?.accountId ?? null;
 
+const handlers = createUiHandlers({ store });
 const resolver = new Resolver();
-resolver.define('verify', ({ payload, context }) => verify(store, context.accountId ?? null, payload ?? {}));
-resolver.define('trace', ({ payload, context }) => trace(store, context.accountId ?? null, payload ?? {}));
-resolver.define('repair', ({ payload, context }) => repair(store, context.accountId ?? null, payload ?? {}));
-resolver.define('loadBlueprint', ({ payload, context }) => loadBlueprintAction(store, context.accountId ?? null, payload ?? {}));
+for (const key of UI_RESOLVER_KEYS) {
+  resolver.define(key, ({ payload, context }) =>
+    handlers[key]({ payload: payload ?? {}, accountId: callerOf(context as InvocationContext), context }) as Promise<any>,
+  );
+}
 
 export const uiHandler = resolver.getDefinitions();
 
-export const validatorHandler = (event: ValidatorEvent) => evaluateTransition(store, event);
+/** Runs as the app: a validator is a system trigger and must read history whoever is transitioning. */
+export const validatorHandler = (event: ValidatorEvent, context?: InvocationContext) =>
+  evaluateTransition(store, event, {
+    actorAccountId: callerOf(context),
+    issueLoader: (issueKey) => loadIssueHistory(issueKey, asAppApi()),
+  });
 
 export const verifyAction = (input: Parameters<typeof verify>[2], context?: InvocationContext) => verify(store, callerOf(context), input);
 

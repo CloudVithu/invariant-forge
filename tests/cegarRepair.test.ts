@@ -380,14 +380,14 @@ describe('random models: repair against exhaustive search', () => {
       const model = randomModel(seed);
       const initial = verifyGovernanceModel(model);
       if (initial.violations.length === 0) continue;
-      const full = synthesizeRepair(model);
+      const full = synthesizeRepair(model, { maxRuntimeMs: 60_000 });
       const wanted = new Set(full.selectedKnobs.map((k) => k.id));
       const pool = enumerateKnobs(model);
       const rnd = seededRandom(seed * 31 + 7);
       const rest = pool.filter((k) => !wanted.has(k.id)).map((k) => ({ k, r: rnd() })).sort((a, b) => a.r - b.r).map((x) => x.k);
       const window = [...full.selectedKnobs, ...rest].slice(0, 7);
       const ids = new Set(window.map((k) => k.id));
-      const r = synthesizeRepair(model, { knobFilter: (k) => ids.has(k.id) });
+      const r = synthesizeRepair(model, { knobFilter: (k) => ids.has(k.id), maxRuntimeMs: 60_000 });
       const expected = exhaustive(model, window);
       if (r.status === 'ITERATION_LIMIT') {
         tally.limit++;

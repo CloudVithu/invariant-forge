@@ -11,7 +11,8 @@ const expected = {
   fda: ['INV-ESC-02', 'INV-INT-05', 'INV-SOD-01'],
 } as const;
 
-describe.each(BLUEPRINT_IDS)('%s blueprint', (id) => {
+// The compliant 'clean' reference has its own suite in phase2Engine.test.ts.
+describe.each(BLUEPRINT_IDS.filter((id) => id !== 'clean') as Array<keyof typeof expected>)('%s blueprint', (id) => {
   const model = loadBlueprint(id);
   const result = verifyGovernanceModel(model);
 

@@ -1,20 +1,43 @@
 import { BLUEPRINT_IDS, loadBlueprint, parseBlueprintId } from '../blueprints';
 import { synthesizeRepair, type RepairResult } from '../engine/cegarRepair';
 import { startsFrom } from '../engine/guardEval';
+import { analyzeAuthorship, isApprovalStep, selfApprovalReason, type IssueHistory } from './changelogSod';
 import { CHECKED_INVARIANTS, verifyGovernanceModel, type InvariantId, type Violation, type VerificationResult, type WitnessStep } from '../engine/modelChecker';
 import { buildQuotient } from '../engine/quotient';
 import type { GovernanceModel } from '../types/governance';
 
-/** The slice of Forge KVS these actions need. */
+/** The slice of Forge KVS the app needs. Values default to governance models. */
 export interface ModelStore {
-  get(key: string): Promise<GovernanceModel | undefined>;
-  set(key: string, model: GovernanceModel): Promise<void>;
+  get<T = GovernanceModel>(key: string): Promise<T | undefined>;
+  set(key: string, value: unknown): Promise<void>;
 }
 
-/** Working models are per caller: loading one never affects anybody else. */
-const workingKey = (accountId: string) => `working-model:${accountId}`;
-/** Verified live configuration of a project, consumed by the workflow validator. */
-const liveKey = (projectKey: string) => `live-model:${projectKey}`;
+export const storeKeys = {
+  /** Working models are per caller: loading one never affects anybody else. */
+  working: (accountId: string) => `working-model:${accountId}`,
+  workingMeta: (accountId: string) => `working-meta:${accountId}`,
+  /** The unpatched model behind a simulated repair, so that a later live apply starts from reality. */
+  repairBase: (accountId: string) => `repair-base:${accountId}`,
+  liveSource: (accountId: string) => `live-source:${accountId}`,
+  /** Verified live configuration of a project, consumed by the workflow validator. Admin-written. */
+  live: (projectKey: string) => `live-model:${projectKey}`,
+  liveMeta: (projectKey: string) => `live-meta:${projectKey}`,
+  validatorMode: (projectKey: string) => `validator-mode:${projectKey}`,
+};
+
+export type ValidatorMode = 'enforce-closed' | 'audit-open';
+
+/** What the caller's working model is. `simulated` means it contains changes that are not in Jira. */
+export interface WorkingMeta {
+  source: string;
+  simulated: boolean;
+  appliedLive: boolean;
+}
+
+export async function saveWorkingModel(store: ModelStore, accountId: string, model: GovernanceModel, meta: WorkingMeta): Promise<void> {
+  await store.set(storeKeys.working(accountId), model);
+  await store.set(storeKeys.workingMeta(accountId), meta);
+}
 
 type Failure = { ok: false; error: string };
 const failure = (error: unknown): Failure => ({ ok: false, error: error instanceof Error ? error.message : String(error) });
@@ -24,7 +47,7 @@ async function resolveModel(store: ModelStore, accountId: string | null, request
   const blueprint = parseBlueprintId(name);
   if (blueprint) return loadBlueprint(blueprint);
   if (name !== '' && name !== 'working') throw new Error(`Unknown model "${requested}". Use ${BLUEPRINT_IDS.join(', ')} or working.`);
-  const model = accountId ? await store.get(workingKey(accountId)) : undefined;
+  const model = accountId ? await store.get(storeKeys.working(accountId)) : undefined;
   if (!model) throw new Error(`No working model is loaded for you. Load a blueprint first, or name one of: ${BLUEPRINT_IDS.join(', ')}.`);
   return model;
 }
@@ -156,7 +179,7 @@ export async function loadBlueprintAction(store: ModelStore, accountId: string |
     if (!id) throw new Error(`Unknown framework "${input.framework ?? ''}". Use one of: ${BLUEPRINT_IDS.join(', ')}.`);
     if (!accountId) throw new Error('A signed-in user is required to load a working model.');
     const model = loadBlueprint(id);
-    await store.set(workingKey(accountId), model);
+    await saveWorkingModel(store, accountId, model, { source: id, simulated: false, appliedLive: false });
     return {
       ok: true,
       modelId: model.modelId,
@@ -175,6 +198,7 @@ export async function loadBlueprintAction(store: ModelStore, accountId: string |
 export interface ValidatorEvent {
   issue?: { key?: string | null };
   transition?: { from?: { id?: string }; to?: { id?: string } };
+  /** Not part of the documented Forge payload; the invocation context is the primary source. */
   user?: { accountId?: string };
 }
 
@@ -183,37 +207,100 @@ export interface ValidatorResult {
   errorMessage?: string;
 }
 
+export interface ValidatorOptions {
+  /** The acting user, from the Forge invocation context. */
+  actorAccountId?: string | null;
+  /** Reads one issue's status history, for instance-level segregation of duties. */
+  issueLoader?: (issueKey: string) => Promise<IssueHistory>;
+  /** Receives what audit-open mode let through. */
+  log?: (message: string) => void;
+}
+
+const VALIDATOR_DEADLINE_MS = 8000;
+const block = (why: string): ValidatorResult => ({ result: false, errorMessage: `Invariant Compliance Gate: ${why}` });
+
+export interface GateRequest {
+  issueKey: string;
+  projectKey: string;
+  fromStatusId: string;
+  toStatusId: string;
+  actorAccountId: string | null;
+}
+
+/** The strict decision, independent of enforcement mode. What cannot be verified is blocked. */
+export async function decideTransition(
+  store: ModelStore,
+  request: GateRequest,
+  issueLoader?: ValidatorOptions['issueLoader'],
+  verified?: VerificationResult,
+): Promise<ValidatorResult> {
+  const { issueKey, projectKey, fromStatusId, toStatusId, actorAccountId } = request;
+  const model = await store.get(storeKeys.live(projectKey));
+  if (!model) {
+    return block(
+      `no verified governance model exists for project ${projectKey}. A Jira administrator should open Apps > Invariant Compliance Prover and scan ${projectKey} live, then retry. To observe without blocking meanwhile, set ${projectKey} to audit-open there.`,
+    );
+  }
+  if (!actorAccountId) {
+    return block('Jira did not identify the acting user, so segregation of duties cannot be checked. Automated transitions need audit-open mode.');
+  }
+  const transitions = model.transitions.filter((t) => startsFrom(t, fromStatusId) && t.toStatusId === toStatusId);
+  if (transitions.length === 0) return block('this transition is not part of the verified governance model. The model needs to be refreshed.');
+  const actor = buildQuotient(model).archetypeOf(actorAccountId);
+  if (!actor) return block('your account is not part of the verified governance model. The model needs to be refreshed.');
+
+  const r = verified ?? verifyGovernanceModel(model, { deadline: performance.now() + VALIDATOR_DEADLINE_MS });
+  if (!r.complete) return block('verification did not finish, so compliance cannot be established.');
+  const ids = new Set(transitions.map((t) => t.id));
+  const hit = r.violations.find((v) => {
+    if (!v.subject.transitionId || !ids.has(v.subject.transitionId)) return false;
+    if (v.projectKeys.length > 0 && !v.projectKeys.includes(projectKey)) return false;
+    return !v.subject.archetypeId || v.subject.archetypeId === actor.id;
+  });
+  if (hit) return block(`${hit.invariant}: ${hit.description}`);
+
+  if (issueLoader && isApprovalStep(model, transitions)) {
+    let history: IssueHistory;
+    try {
+      history = await issueLoader(issueKey);
+    } catch (error) {
+      return block(`the history of ${issueKey} could not be read (${error instanceof Error ? error.message : String(error)}), so self-approval cannot be ruled out.`);
+    }
+    if (!history.complete) return block(`the history of ${issueKey} is too long to read completely, so self-approval cannot be ruled out.`);
+    const reason = selfApprovalReason(model, analyzeAuthorship(history, model), actorAccountId, issueKey);
+    if (reason) return block(reason);
+  }
+  return { result: true };
+}
+
 /**
  * Runtime gate for a transition that carries the Invariant validator. An administrator attaches it on
- * purpose, so it fails closed: what cannot be verified is blocked, with the reason.
+ * purpose, so it fails closed unless that project has been set to audit-open.
  */
-export async function evaluateTransition(store: ModelStore, event: ValidatorEvent): Promise<ValidatorResult> {
-  const block = (why: string): ValidatorResult => ({ result: false, errorMessage: `Invariant Compliance Gate: ${why}` });
+export async function evaluateTransition(store: ModelStore, event: ValidatorEvent, options: ValidatorOptions = {}): Promise<ValidatorResult> {
   try {
     const key = event.issue?.key;
     const projectKey = key?.slice(0, key.lastIndexOf('-'));
     const from = event.transition?.from?.id;
     const to = event.transition?.to?.id;
-    const accountId = event.user?.accountId;
-    if (!projectKey || !from || !to || !accountId) return block('the transition request is incomplete, so it cannot be verified.');
-
-    const model = await store.get(liveKey(projectKey));
-    if (!model) return block(`no verified governance model exists for project ${projectKey}. Ask a Jira administrator to run Invariant for this project.`);
-    const transitions = model.transitions.filter((t) => startsFrom(t, from) && t.toStatusId === to);
-    if (transitions.length === 0) return block('this transition is not part of the verified governance model. The model needs to be refreshed.');
-    const q = buildQuotient(model);
-    const actor = q.archetypeOf(accountId);
-    if (!actor) return block('your account is not part of the verified governance model. The model needs to be refreshed.');
-
-    const r = verifyGovernanceModel(model);
-    if (!r.complete) return block('verification did not finish, so compliance cannot be established.');
-    const ids = new Set(transitions.map((t) => t.id));
-    const hit = r.violations.find((v) => {
-      if (!v.subject.transitionId || !ids.has(v.subject.transitionId)) return false;
-      if (v.projectKeys.length > 0 && !v.projectKeys.includes(projectKey)) return false;
-      return !v.subject.archetypeId || v.subject.archetypeId === actor.id;
-    });
-    return hit ? block(`${hit.invariant}: ${hit.description}`) : { result: true };
+    if (!key || !projectKey || !from || !to) return block('the transition request is incomplete, so it cannot be verified.');
+    const mode = await store.get<ValidatorMode>(storeKeys.validatorMode(projectKey));
+    let decision: ValidatorResult;
+    try {
+      decision = await decideTransition(
+        store,
+        { issueKey: key, projectKey, fromStatusId: from, toStatusId: to, actorAccountId: options.actorAccountId ?? event.user?.accountId ?? null },
+        options.issueLoader,
+      );
+    } catch (error) {
+      decision = block(`verification failed (${error instanceof Error ? error.message : String(error)}), so compliance cannot be established.`);
+    }
+    // Only the exact opt-out value relaxes enforcement.
+    if (mode === 'audit-open' && !decision.result) {
+      (options.log ?? console.warn)(`[audit-open] ${key} ${from} -> ${to} would be blocked. ${decision.errorMessage}`);
+      return { result: true };
+    }
+    return decision;
   } catch (error) {
     return block(`verification failed (${error instanceof Error ? error.message : String(error)}), so compliance cannot be established.`);
   }

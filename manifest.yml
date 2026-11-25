@@ -51,7 +51,7 @@ modules:
            - A question about whether a workflow or permission model is compliant: call verify-governance-model.
            - A question about how a violation happens, or who could exploit it: call trace-escalation-witness.
            - A request to fix, repair, remediate, or minimize disruption: call synthesize-milp-patch.
-           - A request to load or try a SOX, HIPAA, or FDA 21 CFR Part 11 example: call load-regulated-blueprint.
+           - A request to load or try a SOX, HIPAA, FDA 21 CFR Part 11, or compliant reference example: call load-regulated-blueprint.
         3. When violations is empty, report the UNSAT certificate digest verbatim, the checked invariants, the quotient class count, and the explored product state count. If soundness is "modulo-opaque-rules", say plainly that the proof does not cover the listed opaque or unmodeled rules.
         4. When violations exist, list each invariant ID and walk through the shortest witness trace step by step exactly as returned: actor, action, status change, and enabling clause.
         5. When reporting a patch, state the solver status, the exact optimal blast-radius cost, every selected mutation, and the naive and greedy comparison figures. Only call a patch proven if status is REPAIRED.
@@ -85,7 +85,7 @@ modules:
       inputs:
         model:
           title: "Model"
-          description: "Which model to check: sox, hipaa or fda for a regulated blueprint,
+          description: "Which model to check: sox, hipaa, fda or clean for a blueprint,
             or working for the model you loaded last. Defaults to working."
           type: string
     - key: trace-escalation-witness
@@ -97,7 +97,7 @@ modules:
       inputs:
         model:
           title: "Model"
-          description: "Which model to check: sox, hipaa or fda for a regulated blueprint,
+          description: "Which model to check: sox, hipaa, fda or clean for a blueprint,
             or working for the model you loaded last. Defaults to working."
           type: string
         invariant:
@@ -115,7 +115,7 @@ modules:
       inputs:
         model:
           title: "Model"
-          description: "Which model to repair: sox, hipaa or fda for a regulated
+          description: "Which model to repair: sox, hipaa, fda or clean for a
             blueprint, or working for the model you loaded last. Defaults to
             working."
           type: string
@@ -128,13 +128,13 @@ modules:
       name: "Load regulated blueprint"
       function: action-blueprint
       actionVerb: UPDATE
-      description: "Loads a SOX 404, HIPAA PHI or FDA 21 CFR Part 11 example
-        governance model as your own working model, replacing the one you loaded
-        before."
+      description: "Loads a SOX 404, HIPAA PHI, FDA 21 CFR Part 11 or compliant
+        reference governance model as your own working model, replacing the one
+        you loaded before."
       inputs:
         framework:
           title: "Framework"
-          description: "Which blueprint to load: sox, hipaa or fda."
+          description: "Which blueprint to load: sox, hipaa, fda or clean."
           type: string
   function:
     - key: ui-resolver

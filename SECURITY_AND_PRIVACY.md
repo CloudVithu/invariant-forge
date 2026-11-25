@@ -1,6 +1,6 @@
 # Security and privacy
 
-This document describes what the code in this repository does. Section 9 lists what still has to change before a Marketplace listing.
+This document describes what the code in this repository does. Section 9 lists what is still open before a Marketplace listing.
 
 ## 1. Where it runs
 
@@ -9,6 +9,21 @@ This document describes what the code in this repository does. Section 9 lists w
 - The manifest declares **no external hosts** and no relaxed content security policy. The app's own code makes **no external network call (0 B egress)**. `tests/adversarialHardening.test.ts` scans every file in `src/` and `ui/` for external addresses and network calls.
 - The model checker and solver are plain TypeScript in this repository. They use no AI model and no third-party solver.
 - Runtime dependencies: `@forge/api`, `@forge/bridge`, `@forge/kvs`, `@forge/resolver`, `react`, `react-dom`.
+- Account IDs do go to one Atlassian service, Personal Data Reporting, through Forge's own `privacy` helper (section 4). It is not an external host.
+
+### Scopes
+
+| Scope | Used for |
+|---|---|
+| `manage:jira-configuration` | Reading, creating and updating workflows; workflow schemes, project roles, group members and security level members |
+| `read:jira-work` | Projects, permission schemes, fields, resolutions, issues and their history, and the caller's permissions |
+| `read:jira-user` | The caller's account and group names |
+| `read:page:confluence` | Linked pages and their restriction state |
+| `read:space:confluence` | Space permissions |
+| `storage:app` | Forge KVS |
+| `report:personal-data` | The weekly personal data report |
+
+A test lists every REST call with the scopes Atlassian's OpenAPI documents accept for it. It fails if a call is uncovered, or if a scope could be removed.
 
 The design targets **Runs on Atlassian**. Atlassian assigns that badge, and it has not been assessed: run `forge eligibility` after deploying. Forge-hosted storage follows Atlassian's data residency for Forge apps; this app adds no storage of its own.
 
@@ -19,6 +34,7 @@ The design targets **Runs on Atlassian**. Atlassian assigns that badge, and it h
 | The signed-in user's browser | Models, verdicts, traces, names of people in them | The user opens a page |
 | Atlassian Rovo | Results of the four proof actions, including names in traces | The user asks the agent |
 | **The user's MCP client** (for example Claude Code or Cursor) | The same action results | The user connects that client through Atlassian MCP and calls a tool |
+| Atlassian Personal Data Reporting | Stored account IDs, each with the time its data was retrieved. No names | Weekly |
 
 An MCP client is outside Atlassian, so a user who connects one sends those results to it. That is the user's choice and is governed by the site's MCP settings. The app itself initiates no such transfer.
 
@@ -39,10 +55,36 @@ The app does not request issue summaries, descriptions, comments or attachments,
 | `working-model:<account>` `working-meta:` `repair-base:` `live-source:` `scan-report:` | The caller's own model, its origin, and the last scan's source and notes | That account only |
 | `live-model:<project>` `live-meta:<project>` | The configuration the validator enforces, its digest and scan time | Whole site: drives validator decisions and the issue panel |
 | `validator-mode:<project>` | `enforce-closed` or `audit-open` | Whole site |
+| `privacy:registry` | Account IDs that own stored data and when it was retrieved, the projects with an enforced model, and the cycle's own timestamps | The app only |
 
-Models contain **personal data**: account IDs, display names, group names, project roles, and an inferred contractor and clearance flag. Contractor status is inferred from group names and account type. It can be wrong and should be reviewed.
+Models from a live scan contain **personal data**: account IDs, display names, group names, project roles, and an inferred contractor and clearance flag. Contractor status is inferred from group names and account type. It can be wrong and should be reviewed. Blueprint people are invented and are never reported. Every per-account key also contains its owner's account ID, whatever model it holds.
 
 Per-account keys are built from the account ID in the Forge invocation context, never from a request, so one user's calls cannot name another user's keys. The per-project keys are shared on purpose: they are what the site enforces.
+
+Loading a different model deletes the previous live source, scan notes and repair baseline that it no longer needs.
+
+### Weekly reporting and erasure
+
+A scheduled trigger runs `privacy.reportPersonalData` once a week (`src/services/privacyLifecycle.ts`).
+
+1. **Collect.** Owners of per-account data, and every person named in a stored live model or live source, including rules and grants. Each is sent with the age of the oldest stored copy.
+2. **Report** in batches of at most 90, one at a time. A rate limit stops the run. Any other failed batch is skipped, so it cannot block the rest.
+3. **`closed` accounts are erased.** Their per-account keys are deleted. In every other stored model their user entry is removed, and each remaining mention of the ID (rules, grants, per-reader group names) becomes a placeholder that matches nobody. Another user's live source that names them is deleted, so that user must scan again before a live apply. An enforced model left with nobody in it is deleted. A changed enforced model loses its recorded digest.
+4. **`updated` accounts** have stored display names replaced by the account ID. The next scan reads the current name.
+5. An account leaves the registry only when erasure fully succeeds. Otherwise the next run tries again.
+
+Each registry entry is written before the data it describes. Because KVS writes here are not transactional, the run also lists stored keys by prefix to recover any entry that two simultaneous writes lost. A second run within six days does nothing.
+
+### Deleting data yourself
+
+Both controls are in the **Data and privacy** card on **Certificate and controls**.
+
+| Control | Who | Deletes | Does not delete |
+|---|---|---|---|
+| **Delete my stored working data** | Any signed-in user, for their own account only | Their five per-account keys and registry entry | Enforced models and other users' copies, even where those name the user. Using the app again stores a new working copy |
+| **Purge enforced model** | Jira administrator, from a live scan | That project's `live-model` and `live-meta`, and its validator mode if asked | Copies saved for other projects by the same scan, and users' working data |
+
+After a purge, a project in `enforce-closed` blocks every transition that carries the validator until it is scanned again. In `audit-open` those transitions pass unchecked. The interface states which applies before asking for confirmation.
 
 ## 5. Who can do what
 
@@ -54,15 +96,19 @@ Per-account keys are built from the account ID in the Forge invocation context, 
 | Change validator mode | **Administer Jira** |
 | Create a demo workflow | **Administer Jira**, and every group and field it needs already exists |
 | Apply a workflow patch | **Administer Jira**, confirmed in the interface |
+| Delete your own stored data | Signed in |
+| Purge a project's enforced model | **Administer Jira**, confirmed in the interface |
 | See the issue panel | Permission to view that issue; it is read as the user first |
 
 Administrator checks run on the server against Jira, on every call. The interface only mirrors them.
 
 ## 6. Acting as the app
 
-`api.asApp()` has exactly **one** use: reading an issue's creator, status and change history inside the `jira:workflowValidator` function. A validator must see the whole history, whoever is transitioning. The result is an allow or a block with a reason. The reason can name a transition, its statuses and its time.
+The app's own code calls `api.asApp()` for exactly **one** thing: reading an issue's creator, status and change history inside the `jira:workflowValidator` function. A validator must see the whole history, whoever is transitioning. The result is an allow or a block with a reason. The reason can name a transition, its statuses and its time.
 
-If neither the invocation context nor the event identifies the user, the validator asks Jira once, as the user (`/rest/api/3/myself`). If that fails, the user stays unknown and the transition is blocked. A test asserts that `asApp()` appears nowhere else.
+If neither the invocation context nor the event identifies the user, the validator asks Jira once, as the user (`/rest/api/3/myself`). If that fails, the user stays unknown and the transition is blocked. A test asserts that `asApp()` appears nowhere else in `src/`.
+
+Separately, Forge's `privacy.reportPersonalData` helper sends its request as the app. The weekly trigger that calls it runs with no user, and reads, rewrites and deletes only the app's own storage.
 
 ## 7. Writes to Jira
 
@@ -77,13 +123,18 @@ Permission schemes, security levels, groups and Confluence are never written. Th
 
 - The validator fails closed. Only the exact stored value `audit-open` relaxes it.
 - No certificate is issued for an unfinished search or an unreadable configuration.
-- In audit-open mode the app logs the issue key, the status IDs and the reason a transition would have been blocked. It writes no other logs. Forge logs are visible to the app's developer, subject to the customer's log-access setting.
+- In audit-open mode the app logs the issue key, the status IDs and the reason a transition would have been blocked. The weekly privacy run logs counts and, after a failure, an HTTP status: no account, name or model. The app writes no other logs. Forge logs are visible to the app's developer, subject to the customer's log-access setting.
 - Forge's missing-consent error is passed to Forge, which then shows its consent screen.
 
-## 9. Known gaps before a Marketplace listing
+## 9. Open items before a Marketplace listing
 
-1. **Personal data reporting is not implemented.** Atlassian's [user privacy guidelines](https://developer.atlassian.com/platform/forge/user-privacy-guidelines/) require apps that store account IDs to report them and to act on the answers. This needs the `report:personal-data` scope.
-2. **Five scopes are not needed by any current call:** `write:jira-work`, `read:workflow:jira`, `write:workflow:jira`, `read:permission-scheme:jira` and `read:issue-security-scheme:jira`. The 26 distinct calls are covered by `read:jira-work`, `read:jira-user`, `manage:jira-configuration`, `read:page:confluence` and `read:space:confluence`, plus `storage:app` for KVS.
-3. **Stored models do not expire,** and there is no delete button. A new scan overwrites the old one.
-4. **Not yet run on a live site.** The evidence so far is automated tests against recorded API shapes and Atlassian's published schemas.
-5. A privacy policy, terms, support contact and vulnerability-reporting address are still to be published.
+**Closed in code:** personal data reporting with closed-account erasure, seven minimal scopes, and self-service and administrator deletion.
+
+**Still open:**
+
+1. **Not yet run on a live site.** The reporting call, the weekly trigger and the KVS key query have only been tested against stand-ins. The scope table comes from Atlassian's published OpenAPI documents.
+2. **The reporting period is fixed at one week.** Atlassian can ask for another through a `Cycle-Period` response header, which the Forge helper does not return.
+3. **No age-based expiry.** Data stays until it is replaced, deleted with the controls above, or its account is reported closed. What happens to storage after uninstall has not been verified.
+4. **A save during the weekly run can restore a copy** that the run had just cleaned. A later run finds it and reports it again.
+5. **Very large installations are untested** against the scheduled trigger's time limit (55 seconds by default). An interrupted run is repeated the following week.
+6. A privacy policy, terms, support contact and vulnerability-reporting address are still to be published, and the listing itself has not been submitted.

@@ -1037,6 +1037,24 @@ summary {
 .prompt-group {
   margin-top: 12px;
 }
+.privacy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.privacy p {
+  max-width: 90ch;
+}
+.privacy .modes,
+.privacy .banner {
+  align-self: stretch;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .prompts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));

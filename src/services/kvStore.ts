@@ -9,6 +9,8 @@ import type { ModelStore } from './actions';
 export interface RawKvs {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown): Promise<unknown>;
+  delete(key: string): Promise<unknown>;
+  listKeys?(prefix: string): Promise<string[]>;
 }
 
 const COMPRESS_ABOVE = 150_000;
@@ -17,6 +19,8 @@ const MARKER = '__invariantGzip';
 
 export function createKvStore(raw: RawKvs): ModelStore {
   return {
+    delete: async (key) => void (await raw.delete(key)),
+    ...(raw.listKeys ? { listKeys: (prefix: string) => raw.listKeys!(prefix) } : {}),
     async get<T>(key: string): Promise<T | undefined> {
       const value = (await raw.get(key)) as any;
       if (value && typeof value === 'object' && typeof value[MARKER] === 'string') {

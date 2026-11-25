@@ -1,4 +1,4 @@
-import kvs from '@forge/kvs';
+import kvs, { WhereConditions } from '@forge/kvs';
 import Resolver from '@forge/resolver';
 import { loadIssueHistory } from './adapters/jiraGovernanceAdapter';
 import { asAppApi, asUserApi, jira, route } from './adapters/productApi';
@@ -12,8 +12,26 @@ import {
   type ValidatorEvent,
 } from './services/actions';
 import { createKvStore } from './services/kvStore';
+import { runPrivacyReportingCycle } from './services/privacyLifecycle';
 
-const store = createKvStore(kvs);
+async function listKeys(prefix: string): Promise<string[]> {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const query = kvs.query().where('key', WhereConditions.beginsWith(prefix)).limit(100);
+    const page = await (cursor ? query.cursor(cursor) : query).getMany();
+    keys.push(...page.results.map((r) => r.key));
+    cursor = page.nextCursor;
+  } while (cursor);
+  return keys;
+}
+
+const store = createKvStore({
+  get: (key) => kvs.get(key),
+  set: (key, value) => kvs.set(key, value),
+  delete: (key) => kvs.delete(key),
+  listKeys,
+});
 
 /**
  * Second argument Forge passes to functions. Rovo agent actions carry `principal`; other invocations
@@ -63,3 +81,13 @@ export const repairAction = (input: Parameters<typeof repair>[2], context?: Invo
 
 export const blueprintAction = (input: Parameters<typeof loadBlueprintAction>[2], context?: InvocationContext) =>
   loadBlueprintAction(store, callerOf(context), input);
+
+/** Weekly scheduled trigger. Logs counts only: no account, name or model ever reaches the log. */
+export const privacyHandler = async (): Promise<void> => {
+  const { status, accountsReported, closed, updated, failedBatches, erasureFailures, failureStatus } = await runPrivacyReportingCycle(store);
+  console.log(
+    `[privacy] ${status}: reported ${accountsReported}, closed ${closed}, updated ${updated}, failed batches ${failedBatches}${
+      failureStatus ? ` (HTTP ${failureStatus})` : ''
+    }, erasure failures ${erasureFailures}`,
+  );
+};

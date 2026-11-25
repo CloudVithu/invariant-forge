@@ -12,7 +12,7 @@ import { MEMBERS, liveWorkflow, mockSite, permissionScheme, type SiteOptions } f
 function memoryStore(seed: Record<string, unknown> = {}): ModelStore & { data: Map<string, string>; read<T = any>(key: string): T | undefined } {
   const data = new Map(Object.entries(seed).map(([k, v]) => [k, JSON.stringify(v)]));
   const read = (key: string) => (data.has(key) ? JSON.parse(data.get(key)!) : undefined);
-  return { data, read, get: async (key) => read(key), set: async (key, value) => void data.set(key, JSON.stringify(value)) };
+  return { data, read, get: async (key) => read(key), set: async (key, value) => void data.set(key, JSON.stringify(value)), delete: async (key) => void data.delete(key) };
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -165,7 +165,7 @@ describe('workflow validator: changelog gate and enforcement mode', () => {
 describe('createKvStore', () => {
   const raw = () => {
     const data = new Map<string, any>();
-    return { data, get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, JSON.parse(JSON.stringify(v))) };
+    return { data, get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, JSON.parse(JSON.stringify(v))), delete: async (k: string) => void data.delete(k) };
   };
   it('stores small values as they are', async () => {
     const r = raw();
@@ -207,7 +207,7 @@ function app(site: SiteOptions = {}, seed: Record<string, unknown> = {}) {
 describe('resolver surface', () => {
   it('defines every endpoint, keeping the Phase 1 four', () => {
     expect([...UI_RESOLVER_KEYS].sort()).toEqual(
-      ['applyMilpRepair', 'getBootstrapState', 'getIssueCompliancePanel', 'loadBlueprint', 'repair', 'runMilpRepair', 'seedDemoWorkflow', 'selectModelSource', 'setValidatorMode', 'trace', 'verify'].sort(),
+      ['applyMilpRepair', 'deleteMyStoredData', 'getBootstrapState', 'getIssueCompliancePanel', 'loadBlueprint', 'purgeProjectEnforcedModel', 'repair', 'runMilpRepair', 'seedDemoWorkflow', 'selectModelSource', 'setValidatorMode', 'trace', 'verify'].sort(),
     );
     expect(Object.keys(app().handlers).sort()).toEqual([...UI_RESOLVER_KEYS].sort());
   });

@@ -28,6 +28,8 @@ import {
   type WorkingMeta,
 } from '../services/actions';
 import { analyzeAuthorship, selfApprovalReason, type IssueHistory } from '../services/changelogSod';
+import { eraseCallerData } from '../services/privacyLifecycle';
+import { registerProjects, unregisterCaller, unregisterProject } from '../services/privacyRegistry';
 import type { GovernanceModel } from '../types/governance';
 
 export const UI_RESOLVER_KEYS = [
@@ -41,6 +43,8 @@ export const UI_RESOLVER_KEYS = [
   'applyMilpRepair',
   'seedDemoWorkflow',
   'setValidatorMode',
+  'deleteMyStoredData',
+  'purgeProjectEnforcedModel',
   'getIssueCompliancePanel',
 ] as const;
 
@@ -130,6 +134,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
   /** Makes a scanned configuration the one the validator enforces. Callers must have checked admin. */
   async function saveEnforcedModel(model: GovernanceModel, result: VerificationResult): Promise<string[]> {
     const keys = model.projects.map((p) => p.projectKey);
+    await registerProjects(store, keys);
     for (const projectKey of keys) {
       await store.set(storeKeys.live(projectKey), model);
       await store.set(storeKeys.liveMeta(projectKey), { scannedAt: now().toISOString(), digest: result.certificate?.digest ?? null });
@@ -157,7 +162,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       }
     }
     const model = loadBlueprint('sox');
-    await saveWorkingModel(store, accountId, model, { source: 'sox', simulated: false, appliedLive: false });
+    await saveWorkingModel(store, accountId, model, { source: 'sox', simulated: false, appliedLive: false }, now());
     return { model, notice };
   }
 
@@ -226,7 +231,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
         if (!id) return fail(`Unknown source "${source}". Use ${BLUEPRINT_IDS.join(', ')} or live.`);
         const model = loadBlueprint(id);
         const origin: WorkingMeta = { source: id, simulated: false, appliedLive: false };
-        await saveWorkingModel(store, accountId, model, origin);
+        await saveWorkingModel(store, accountId, model, origin, now());
         return { ok: true, origin, model, verification: verify(model) };
       }
 
@@ -235,7 +240,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       const scan = await scanLiveJiraGovernance({ projectKeys: projectKeys?.map((k) => k.toUpperCase()), confluencePageIds }, api());
       const verification = verify(scan.model, startedAt);
       const origin: WorkingMeta = { source: 'live', simulated: false, appliedLive: false };
-      await saveWorkingModel(store, accountId, scan.model, origin);
+      await saveWorkingModel(store, accountId, scan.model, origin, now());
       await store.set(storeKeys.liveSource(accountId), scan.source);
       await saveScanReport(accountId, scan);
 
@@ -290,7 +295,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
 
       const simulate = async () => {
         await store.set(storeKeys.repairBase(accountId), base);
-        await saveWorkingModel(store, accountId, patched, { source: meta.source, simulated: true, appliedLive: false });
+        await saveWorkingModel(store, accountId, patched, { source: meta.source, simulated: true, appliedLive: false }, now());
       };
       if (!applyLive) {
         await simulate();
@@ -321,10 +326,10 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       }
       const manualSteps = preview.operations.filter((o) => o.status === 'manual');
       const settled = actual !== undefined && live !== null && live.violations.length === 0 && manualSteps.length === 0;
-      if (settled) await saveWorkingModel(store, accountId, actual.model, { source: 'live', simulated: false, appliedLive: true });
+      if (settled) await saveWorkingModel(store, accountId, actual.model, { source: 'live', simulated: false, appliedLive: true }, now());
       else {
         await store.set(storeKeys.repairBase(accountId), actual?.model ?? base);
-        await saveWorkingModel(store, accountId, patched, { source: meta.source, simulated: true, appliedLive: true });
+        await saveWorkingModel(store, accountId, patched, { source: meta.source, simulated: true, appliedLive: true }, now());
       }
       return {
         ok: true,
@@ -351,6 +356,26 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       await requireAdmin('Changing enforcement');
       await store.set(storeKeys.validatorMode(projectKey), mode);
       return { ok: true, projectKey, mode };
+    }),
+
+    // Only ever the caller's own data: the account comes from the invocation context, not the request.
+    deleteMyStoredData: signedIn(async (accountId) => {
+      await eraseCallerData(store, accountId);
+      await unregisterCaller(store, accountId);
+      // Shown from memory. Saving it would store this account again.
+      const model = loadBlueprint('sox');
+      return { ok: true, origin: { source: 'sox', simulated: false, appliedLive: false }, model, verification: verify(model), scan: null };
+    }),
+
+    purgeProjectEnforcedModel: signedIn(async (_accountId, { payload }) => {
+      const projectKey = String(payload.projectKey ?? '').toUpperCase();
+      if (!PROJECT_KEY.test(projectKey)) return fail('Invalid projectKey.');
+      await requireAdmin('Purging an enforced model');
+      await store.delete(storeKeys.live(projectKey));
+      await store.delete(storeKeys.liveMeta(projectKey));
+      if (payload.includeValidatorMode === true) await store.delete(storeKeys.validatorMode(projectKey));
+      await unregisterProject(store, projectKey);
+      return { ok: true, projectKey, mode: await modeOf(projectKey), hasEnforcedModel: false };
     }),
 
     getIssueCompliancePanel: async ({ payload, accountId, context }) => {

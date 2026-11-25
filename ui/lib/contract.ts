@@ -76,6 +76,15 @@ export interface ApplyResponse {
   note?: string;
 }
 
+export type DeletedData = Pick<SourceResult, 'ok' | 'origin' | 'model' | 'verification'> & { scan: null };
+
+export interface PurgeResult {
+  ok: true;
+  projectKey: string;
+  mode: ValidatorMode;
+  hasEnforcedModel: false;
+}
+
 export interface PanelCertificate {
   status: 'NO_LIVE_MODEL' | 'PROVEN' | 'VIOLATIONS' | 'INCOMPLETE';
   digest: string | null;

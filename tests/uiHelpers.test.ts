@@ -421,7 +421,7 @@ describe('applyFailure', () => {
 describe('backend contract', () => {
   const memory = () => {
     const kv = new Map<string, unknown>();
-    return { get: async (k: string) => structuredClone(kv.get(k)) as any, set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)) };
+    return { get: async (k: string) => structuredClone(kv.get(k)) as any, set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)), delete: async (k: string) => void kv.delete(k) };
   };
   it('what the resolvers return drives every helper, end to end', async () => {
     const h = createUiHandlers({ store: memory(), api: () => ({ requestJira: async () => { throw new Error('offline'); }, requestConfluence: async () => { throw new Error('offline'); } }) as any });

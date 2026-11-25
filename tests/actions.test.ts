@@ -10,6 +10,7 @@ function memoryStore(seed: Record<string, GovernanceModel> = {}): ModelStore & {
     data,
     get: async (key) => (data.has(key) ? JSON.parse(data.get(key)!) : undefined),
     set: async (key, value) => void data.set(key, JSON.stringify(value)),
+    delete: async (key) => void data.delete(key),
   };
 }
 
@@ -93,7 +94,7 @@ describe('workflow validator gate', () => {
     expect(r.errorMessage!.length).toBeGreaterThan(20);
   });
   it('fails closed when storage fails', async () => {
-    const store: ModelStore = { get: async () => Promise.reject(new Error('KVS down')), set: async () => {} };
+    const store: ModelStore = { get: async () => Promise.reject(new Error('KVS down')), set: async () => {}, delete: async () => {} };
     expect(await evaluateTransition(store, event('todo', 'review'))).toMatchObject({ result: false });
   });
 });

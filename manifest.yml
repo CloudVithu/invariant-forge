@@ -136,7 +136,13 @@ modules:
           title: "Framework"
           description: "Which blueprint to load: sox, hipaa, fda or clean."
           type: string
+  scheduledTrigger:
+    - key: invariant-privacy-cycle
+      function: privacy-fn
+      interval: week
   function:
+    - key: privacy-fn
+      handler: index.privacyHandler
     - key: ui-resolver
       handler: index.uiHandler
     - key: validator-fn
@@ -158,12 +164,8 @@ permissions:
   scopes:
     - manage:jira-configuration
     - read:jira-work
-    - write:jira-work
     - read:jira-user
-    - read:workflow:jira
-    - write:workflow:jira
-    - read:permission-scheme:jira
-    - read:issue-security-scheme:jira
     - read:space:confluence
     - read:page:confluence
     - storage:app
+    - report:personal-data

@@ -5,14 +5,19 @@ import { analyzeAuthorship, isApprovalStep, selfApprovalReason, type IssueHistor
 import { CHECKED_INVARIANTS, verifyGovernanceModel, type InvariantId, type Violation, type VerificationResult, type WitnessStep } from '../engine/modelChecker';
 import { buildQuotient } from '../engine/quotient';
 import type { GovernanceModel } from '../types/governance';
+import { PRIVACY_INDEX_KEY, registerCaller } from './privacyRegistry';
 
 /** The slice of Forge KVS the app needs. Values default to governance models. */
 export interface ModelStore {
   get<T = GovernanceModel>(key: string): Promise<T | undefined>;
   set(key: string, value: unknown): Promise<void>;
+  delete(key: string): Promise<void>;
+  /** Every stored key with this prefix. Lets the privacy cycle find data its registry missed. */
+  listKeys?(prefix: string): Promise<string[]>;
 }
 
 export const storeKeys = {
+  privacyIndex: PRIVACY_INDEX_KEY,
   /** Working models are per caller: loading one never affects anybody else. */
   working: (accountId: string) => `working-model:${accountId}`,
   workingMeta: (accountId: string) => `working-meta:${accountId}`,
@@ -42,7 +47,17 @@ export interface ScanReport {
   classifications: Array<{ transitionId: string; name: string; transitionClass: string }>;
 }
 
-export async function saveWorkingModel(store: ModelStore, accountId: string, model: GovernanceModel, meta: WorkingMeta): Promise<void> {
+export async function saveWorkingModel(store: ModelStore, accountId: string, model: GovernanceModel, meta: WorkingMeta, at: Date = new Date()): Promise<void> {
+  // A simulation retrieves nothing, so the data keeps its age.
+  await registerCaller(store, accountId, meta.simulated ? null : at);
+  if (!meta.simulated) {
+    // Whatever was kept for the previous model is no longer needed.
+    await store.delete(storeKeys.repairBase(accountId));
+    if (model.framework !== 'CUSTOM_LIVE') {
+      await store.delete(storeKeys.liveSource(accountId));
+      await store.delete(storeKeys.scanReport(accountId));
+    }
+  }
   await store.set(storeKeys.working(accountId), model);
   await store.set(storeKeys.workingMeta(accountId), meta);
 }

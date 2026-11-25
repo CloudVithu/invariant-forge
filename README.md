@@ -54,11 +54,13 @@ flowchart LR
     R[Rovo agent]
     M[MCP server]
     V[Workflow validator]
+    T[Weekly privacy trigger]
   end
   subgraph Forge functions
     U[UI resolvers]
     S[Proof actions]
     G[Transition gate]
+    L[Privacy lifecycle]
     E[Engine: quotient, checker, MILP, CEGAR]
     D[Jira and Confluence adapters]
   end
@@ -68,6 +70,9 @@ flowchart LR
   R --> S
   M --> S
   V --> G
+  T --> L
+  L --> K
+  L -- account IDs --> Y[Atlassian Personal Data Reporting]
   U --> E
   U --> D
   S --> E
@@ -83,7 +88,7 @@ flowchart LR
 |---|---|
 | `src/engine/` | Quotient, three-valued guards, model checker, MILP solver, repair loop |
 | `src/adapters/` | Reads Jira and Confluence into a model; turns a repair into workflow updates |
-| `src/services/` | Rovo and MCP actions, transition gate, change-history analysis, storage |
+| `src/services/` | Rovo and MCP actions, transition gate, change-history analysis, storage, personal data lifecycle |
 | `src/blueprints/` | SOX, HIPAA, FDA and compliant reference models |
 | `ui/` | Admin workbench and issue panel |
 
@@ -124,6 +129,14 @@ Depth-first **branch and bound** prunes with the larger of two lower bounds: a d
 
 **Certificate.** SHA-256 over the canonical model, the invariants, the class count and the explored-state count. It ties a verdict to an exact configuration. It is a fingerprint to reproduce by running the checker again, not a standalone proof object.
 
+## Privacy and permissions
+
+- **Seven scopes**, with no Confluence write access and no organization-admin access. A test fails if a REST call is uncovered or a scope could be removed.
+- **Weekly erasure cycle.** Stored account IDs are reported to Atlassian with `privacy.reportPersonalData`. Closed accounts are erased from stored data, and out-of-date names are removed.
+- **Self-service deletion.** Anyone can delete their own working data. An administrator can purge a project's enforced model.
+
+Details and open items: [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md).
+
 ## Run the checks
 
 Node 22.18 or later.
@@ -147,7 +160,7 @@ The tests include randomized comparison of the quotient against brute force, del
 | **Apps for Specialized Industries** | SOX, HIPAA and FDA 21 CFR Part 11 controls in finance, healthcare and life sciences |
 | **Best Rovo agents** | `rovo:agent` with four deterministic actions; the agent may not state a verdict an action did not return |
 | **Best app with Atlassian MCP** | `rovo:mcp` server exposing the same four tools |
-| **Best Marketplace published app** | Prepared for, not yet published; see the gaps in [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md) |
+| **Best Marketplace published app** | **Not yet published.** Needs an approved listing; see the open items in [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md#9-open-items-before-a-marketplace-listing) |
 
 ## Limits
 

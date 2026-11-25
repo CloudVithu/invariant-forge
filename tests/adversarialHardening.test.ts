@@ -205,7 +205,7 @@ describe('service entry points under load', () => {
   const heavy = tangle(3);
   const memory = (): ModelStore & { data: Map<string, string> } => {
     const data = new Map<string, string>([['working-model:u', JSON.stringify(heavy)]]);
-    return { data, get: async (k) => (data.has(k) ? JSON.parse(data.get(k)!) : undefined), set: async (k, v) => void data.set(k, JSON.stringify(v)) };
+    return { data, get: async (k) => (data.has(k) ? JSON.parse(data.get(k)!) : undefined), set: async (k, v) => void data.set(k, JSON.stringify(v)), delete: async (k) => void data.delete(k) };
   };
   const clocked = async (work: () => Promise<any>) => {
     const started = performance.now();

@@ -3,7 +3,7 @@ import type { VerificationResult } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
 import { call, errorText, hostContext, ResolverError } from '../lib/api';
 import { applyFailure } from '../lib/applyFailure';
-import type { ApplyResponse, BootstrapState, RepairResponse, ScanReport, SourceResult, ValidatorMode, WorkingMeta } from '../lib/contract';
+import type { ApplyResponse, BootstrapState, DeletedData, PurgeResult, RepairResponse, ScanReport, SourceResult, ValidatorMode, WorkingMeta } from '../lib/contract';
 import { Banner, Working } from '../shared/components';
 import { Animator } from './Animator';
 import { CertificateTab } from './CertificateTab';
@@ -136,6 +136,19 @@ export function App() {
     }
   };
 
+  /** Shows what the backend answered with, without asking for the state again, which would store it. */
+  const dataDeleted = (r: DeletedData) => {
+    setBench({ model: r.model, verification: r.verification, origin: r.origin, scan: null });
+    setRepair(null);
+    setRepairError(null);
+    setOutcome(null);
+    setError(null);
+    setNotice(null);
+    setBoot((b) => b && { ...b, enforcement: [] });
+  };
+  const purged = ({ projectKey, mode, hasEnforcedModel }: PurgeResult) =>
+    setBoot((b) => b && { ...b, enforcement: b.enforcement.map((e) => (e.projectKey === projectKey ? { projectKey, mode, hasEnforcedModel } : e)) });
+
   const openTab = (id: TabId) => {
     setTab(id);
     // Entering the repair tab with violations runs the solver once.
@@ -221,6 +234,8 @@ export function App() {
             isAdmin={boot.caller.isJiraAdmin}
             enforcement={boot.enforcement}
             scan={scan}
+            onDataDeleted={dataDeleted}
+            onPurged={purged}
             onModeChanged={(projectKey: string, mode: ValidatorMode) => setBoot((b) => b && { ...b, enforcement: b.enforcement.map((e) => (e.projectKey === projectKey ? { ...e, mode } : e)) })}
           />
         )}

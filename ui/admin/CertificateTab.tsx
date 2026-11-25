@@ -3,7 +3,8 @@ import type { VerificationResult } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
 import { call, errorText } from '../lib/api';
 import { certificateDocument, certificateScope, EGRESS_STATEMENT, FRAMEWORK_MAP, INVARIANTS } from '../lib/certificate';
-import type { ProjectEnforcement, ScanReport, SeedResult, ValidatorMode, WorkingMeta } from '../lib/contract';
+import type { DeletedData, ProjectEnforcement, PurgeResult, ScanReport, SeedResult, ValidatorMode, WorkingMeta } from '../lib/contract';
+import { purgeConsequence } from '../lib/privacy';
 import { masterVerdict } from '../lib/verdict';
 import { Banner, Choice, CopyButton, Icon, Json, Pill, Working } from '../shared/components';
 
@@ -204,6 +205,116 @@ function Provision({ blueprintId }: { blueprintId: string }) {
   );
 }
 
+type Pending = { kind: 'mine' } | { kind: 'purge'; project: ProjectEnforcement } | null;
+
+function DataPrivacy({ purgeable, onDeleted, onPurged }: { purgeable: ProjectEnforcement[] | null; onDeleted: (r: DeletedData) => void; onPurged: (r: PurgeResult) => void }) {
+  const [pending, setPending] = useState<Pending>(null);
+  const [resetMode, setResetMode] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const ask = (next: Pending) => {
+    setPending(next);
+    setResetMode(false);
+    setDone(null);
+    setError(null);
+  };
+  const run = async (work: () => Promise<string>) => {
+    setBusy(true);
+    try {
+      setDone(await work());
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+      setPending(null);
+    }
+  };
+  const deleteMine = () =>
+    run(async () => {
+      onDeleted(await call<DeletedData>('deleteMyStoredData'));
+      return 'Your stored working data was deleted. The SOX example on screen is not saved; loading or running anything stores a new working copy.';
+    });
+  const purge = (projectKey: string) =>
+    run(async () => {
+      const result = await call<PurgeResult>('purgeProjectEnforcedModel', { projectKey, includeValidatorMode: resetMode });
+      onPurged(result);
+      return `Purged the enforced model for ${result.projectKey}. Its validator mode is ${result.mode}.`;
+    });
+  const stored = purgeable?.filter((p) => p.hasEnforcedModel) ?? [];
+
+  return (
+    <section className="card privacy" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">Data and privacy</h2>
+      <p>
+        The app stores your working copy and, after a live scan, the account IDs, names, groups and roles it read. Once a week it reports stored account IDs to Atlassian, then erases closed
+        accounts and out-of-date names.
+      </p>
+      <div className="button-row">
+        <button type="button" className="button" disabled={busy} onClick={() => ask({ kind: 'mine' })}>
+          Delete my stored working data
+        </button>
+      </div>
+      {pending?.kind === 'mine' && (
+        <div className="confirm" role="group" aria-label="Confirm deleting your data">
+          <p>
+            <strong>This deletes your working model, last scan and its notes.</strong> Jira, enforced models and other people's copies are not changed, even where they name you.
+          </p>
+          <div className="button-row">
+            <button type="button" className="button button-danger" disabled={busy} onClick={() => void deleteMine()}>
+              Delete my data
+            </button>
+            <button type="button" className="button" onClick={() => ask(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {purgeable && (
+        <>
+          <h3>Enforced models</h3>
+          {stored.length === 0 && <p className="hint">No project in this scan has an enforced model.</p>}
+          <ul className="modes">
+            {stored.map((p) => (
+              <li key={p.projectKey}>
+                <strong>{p.projectKey}</strong>
+                <button type="button" className="button button-small" disabled={busy} onClick={() => ask({ kind: 'purge', project: p })} aria-label={`Purge enforced model for ${p.projectKey}`}>
+                  Purge enforced model
+                </button>
+              </li>
+            ))}
+          </ul>
+          {pending?.kind === 'purge' && (
+            <div className="confirm" role="group" aria-label={`Confirm purging ${pending.project.projectKey}`}>
+              <p>
+                <strong>{purgeConsequence(pending.project.projectKey, pending.project.mode, resetMode)}</strong> Other projects from the same scan keep their own copy, which can name the same people.
+              </p>
+              {pending.project.mode === 'audit-open' && (
+                <label className="check">
+                  <input type="checkbox" checked={resetMode} onChange={(e) => setResetMode(e.target.checked)} />
+                  Also reset the validator mode to enforce-closed
+                </label>
+              )}
+              <div className="button-row">
+                <button type="button" className="button button-danger" disabled={busy} onClick={() => void purge(pending.project.projectKey)}>
+                  Purge {pending.project.projectKey}
+                </button>
+                <button type="button" className="button" onClick={() => ask(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {busy && <Working>Deleting.</Working>}
+      {done && <Banner tone="neutral">{done}</Banner>}
+      {error && <Banner tone="violated">{error}</Banner>}
+    </section>
+  );
+}
+
 const PROMPTS: Array<{ where: string; prompts: string[] }> = [
   {
     where: 'Rovo Chat, with @Invariant Compliance Prover',
@@ -232,6 +343,8 @@ export function CertificateTab({
   enforcement,
   scan,
   onModeChanged,
+  onDataDeleted,
+  onPurged,
 }: {
   model: GovernanceModel;
   verification: VerificationResult;
@@ -240,6 +353,8 @@ export function CertificateTab({
   enforcement: ProjectEnforcement[];
   scan: ScanReport | null;
   onModeChanged: (projectKey: string, mode: ValidatorMode) => void;
+  onDataDeleted: (result: DeletedData) => void;
+  onPurged: (result: PurgeResult) => void;
 }) {
   const live = model.framework === 'CUSTOM_LIVE';
   const gaps = model.inputGaps ?? [];
@@ -313,6 +428,8 @@ export function CertificateTab({
       </section>
 
       {live ? <Enforcement enforcement={enforcement} isAdmin={isAdmin} onChanged={onModeChanged} /> : <Provision key={origin.source} blueprintId={origin.source} />}
+
+      <DataPrivacy purgeable={live && isAdmin ? enforcement : null} onDeleted={onDataDeleted} onPurged={onPurged} />
 
       <section className="card" aria-labelledby="prompts-title">
         <h2 id="prompts-title">Try it from Rovo or an MCP client</h2>

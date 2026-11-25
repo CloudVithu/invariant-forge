@@ -1,0 +1,103 @@
+import type { CallerPermissions } from '../../src/adapters/jiraCaller';
+import type { PatchOperation, PatchResult } from '../../src/adapters/jiraPatch';
+import type { LiveScanResult } from '../../src/adapters/jiraScan';
+import type { SeedResult } from '../../src/adapters/jiraSeed';
+import type { RepairResult } from '../../src/engine/cegarRepair';
+import type { VerificationResult } from '../../src/engine/modelChecker';
+import type { PanelPage, UiResolverKey } from '../../src/resolvers/uiResolver';
+import type { ValidatorMode, WorkingMeta } from '../../src/services/actions';
+import type { GovernanceModel } from '../../src/types/governance';
+
+/** What src/resolvers/uiResolver.ts answers. Types only: nothing here reaches the bundle. */
+
+export type { PatchOperation, PatchResult, PanelPage, RepairResult, SeedResult, UiResolverKey, ValidatorMode, WorkingMeta };
+
+export interface BlueprintEntry {
+  id: string;
+  title: string;
+  framework: string;
+  projects: string[];
+  users: number;
+  statuses: number;
+  transitions: number;
+}
+
+export interface ProjectEnforcement {
+  projectKey: string;
+  mode: ValidatorMode;
+  hasEnforcedModel: boolean;
+}
+
+export interface BootstrapState {
+  ok: true;
+  caller: CallerPermissions & { warning?: string };
+  origin: WorkingMeta;
+  model: GovernanceModel;
+  verification: VerificationResult;
+  blueprints: BlueprintEntry[];
+  enforcement: ProjectEnforcement[];
+  notice?: string;
+}
+
+export type ScanReport = Pick<LiveScanResult, 'warnings' | 'excludedProjects' | 'classifications'>;
+
+export interface SourceResult {
+  ok: true;
+  origin: WorkingMeta;
+  model: GovernanceModel;
+  verification: VerificationResult;
+  scan?: ScanReport;
+  enforcement?: { savedProjects: string[]; reason?: string };
+}
+
+export interface RepairResponse {
+  ok: true;
+  origin: WorkingMeta;
+  repair: RepairResult;
+  preview: PatchResult | null;
+}
+
+export interface LiveOutcome {
+  verification: VerificationResult | null;
+  manualSteps: PatchOperation[];
+  enforcementUpdated: boolean;
+  note: string | null;
+}
+
+export interface ApplyResponse {
+  ok: true;
+  appliedLive: boolean;
+  simulated: boolean;
+  model: GovernanceModel;
+  verification: VerificationResult;
+  preview: PatchResult;
+  live?: LiveOutcome;
+  note?: string;
+}
+
+export interface PanelCertificate {
+  status: 'NO_LIVE_MODEL' | 'PROVEN' | 'VIOLATIONS' | 'INCOMPLETE';
+  digest: string | null;
+  soundness: 'exact' | 'modulo-opaque-rules' | null;
+  violationCount: number;
+  invariants: string[];
+  scannedAt: string | null;
+  mode: ValidatorMode;
+}
+
+export interface PanelSod {
+  canCurrentUserApprove: boolean | null;
+  reason: string;
+  priorSubmitters: Array<{ accountId: string; displayName: string; transitionName: string; at: string }>;
+}
+
+export interface PanelState {
+  ok: true;
+  issueKey: string;
+  projectKey: string;
+  status: { id: string; name: string; category: string };
+  security: { secured: boolean; levelName: string | null };
+  sod: PanelSod;
+  confluence: { pages: PanelPage[]; warnings: string[] };
+  certificate: PanelCertificate;
+}

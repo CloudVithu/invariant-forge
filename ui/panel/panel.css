@@ -1,0 +1,60 @@
+body {
+  background: var(--card);
+}
+.panel-page {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 4px 2px 8px;
+}
+.panel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px 24px;
+  width: 100%;
+}
+.panel-grid section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.panel-page h2 {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ink-2);
+}
+.panel-page h3 {
+  font-size: 12px;
+  line-height: 16px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.trail li,
+.pages li {
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 18px;
+}
+.trail time {
+  display: block;
+  color: var(--ink-2);
+}
+.pages li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+.page-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}

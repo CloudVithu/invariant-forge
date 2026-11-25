@@ -9,7 +9,7 @@ import {
   type CallerPermissions,
   type LiveSource,
 } from '../adapters/jiraGovernanceAdapter';
-import { asUserApi, jira, required, route, type ProductApi } from '../adapters/productApi';
+import { asUserApi, jira, needsConsent, required, route, type ProductApi } from '../adapters/productApi';
 import { BLUEPRINT_IDS, loadBlueprint, parseBlueprintId } from '../blueprints';
 import { synthesizeRepair, type RepairResult } from '../engine/cegarRepair';
 import { evalTransition, securityConfigured, startsFrom, Tri } from '../engine/guardEval';
@@ -94,7 +94,7 @@ function stringList(value: unknown, pattern: RegExp, what: string, max: number):
 }
 
 export function createUiHandlers({ store, api = asUserApi, now = () => new Date() }: UiDependencies): Record<UiResolverKey, (request: UiRequest) => Promise<unknown>> {
-  /** Wraps a handler that needs a signed-in caller and must answer with an error object, never a throw. */
+  /** Wraps a handler that needs a signed-in caller and must answer with an error object, except to ask for consent. */
   const signedIn =
     (handler: (accountId: string, request: UiRequest) => Promise<unknown>) =>
     async (request: UiRequest): Promise<unknown> => {
@@ -102,6 +102,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       try {
         return await handler(request.accountId, request);
       } catch (error) {
+        if (needsConsent(error)) throw error;
         return fail(message(error));
       }
     };
@@ -110,6 +111,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
     try {
       return await verifyCallerPermissions(api());
     } catch (error) {
+      if (needsConsent(error)) throw error;
       return { isJiraAdmin: false, canBrowse: false, accountId, displayName: '', warning: message(error) };
     }
   }
@@ -326,6 +328,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       try {
         return await issuePanel(store, api(), accountId, String(payload.issueKey ?? context?.extension?.issue?.key ?? ''), modeOf);
       } catch (error) {
+        if (needsConsent(error)) throw error;
         return fail(message(error));
       }
     },

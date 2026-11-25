@@ -1,7 +1,7 @@
 import kvs from '@forge/kvs';
 import Resolver from '@forge/resolver';
 import { loadIssueHistory } from './adapters/jiraGovernanceAdapter';
-import { asAppApi } from './adapters/productApi';
+import { asAppApi, asUserApi, jira, route } from './adapters/productApi';
 import { createUiHandlers, UI_RESOLVER_KEYS } from './resolvers/uiResolver';
 import {
   evaluateTransition,
@@ -36,10 +36,22 @@ for (const key of UI_RESOLVER_KEYS) {
 
 export const uiHandler = resolver.getDefinitions();
 
-/** Runs as the app: a validator is a system trigger and must read history whoever is transitioning. */
-export const validatorHandler = (event: ValidatorEvent, context?: InvocationContext) =>
+/** The transitioning user, or null. Asks Jira only when neither the invocation context nor the event says. */
+async function actorOf(event: ValidatorEvent | undefined, context: InvocationContext | undefined): Promise<string | null> {
+  const named = callerOf(context) ?? event?.user?.accountId;
+  if (named) return named;
+  try {
+    const { ok, data } = await jira(asUserApi(), route`/rest/api/3/myself`);
+    return ok && typeof data?.accountId === 'string' ? data.accountId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** History is read as the app: a validator must see it whoever is transitioning. */
+export const validatorHandler = async (event: ValidatorEvent, context?: InvocationContext) =>
   evaluateTransition(store, event, {
-    actorAccountId: callerOf(context),
+    actorAccountId: await actorOf(event, context),
     issueLoader: (issueKey) => loadIssueHistory(issueKey, asAppApi()),
   });
 

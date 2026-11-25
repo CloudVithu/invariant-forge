@@ -73,7 +73,13 @@ export interface Reply {
   error: string;
 }
 
-/** One request with a single bounded retry on rate limiting. Never throws. */
+/** Forge shows its consent screen when this error leaves a resolver, so it must not be turned into a reply. */
+export const needsConsent = (error: unknown): boolean => error instanceof Error && error.name === 'NEEDS_AUTHENTICATION_ERR';
+
+/**
+ * One request with a single bounded retry on rate limiting. Throws only when the user has yet to let the
+ * app act in Jira. Confluence is optional, so there the same error is an ordinary failed reply.
+ */
 export async function send(api: ProductApi, product: 'jira' | 'confluence', path: Route, init: ProductRequest = {}): Promise<Reply> {
   try {
     const request = () =>
@@ -88,6 +94,7 @@ export async function send(api: ProductApi, product: 'jira' | 'confluence', path
     const data = response.status === 204 ? null : await response.json();
     return { ok: true, status: response.status, data, error: '' };
   } catch (error) {
+    if (product === 'jira' && needsConsent(error)) throw error;
     return { ok: false, status: 0, data: null, error: error instanceof Error ? error.message : String(error) };
   }
 }

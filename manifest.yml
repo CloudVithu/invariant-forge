@@ -1,0 +1,169 @@
+app:
+  id: ari:cloud:ecosystem::app/cb47c25c-5876-42a2-a8a4-a34347f3e9c2
+  description: Formal symbolic model checker and exact 0-1 MILP policy repair
+    engine proving SOX, HIPAA, and FDA 21 CFR Part 11 workflow and permission
+    invariants across Jira and Confluence.
+  runtime:
+    name: nodejs22.x
+    memoryMB: 512
+modules:
+  jira:adminPage:
+    - key: invariant-admin-room
+      resource: admin-ui
+      resolver:
+        function: ui-resolver
+      title: "Invariant Compliance Prover"
+      layout: native
+      icon: icon.svg
+  jira:projectPage:
+    - key: invariant-project-audit
+      resource: admin-ui
+      resolver:
+        function: ui-resolver
+      title: "Invariant Governance Proof"
+      layout: native
+      icon: icon.svg
+  jira:issuePanel:
+    - key: invariant-issue-proof
+      resource: panel-ui
+      resolver:
+        function: ui-resolver
+      title: "Invariant Compliance Gate"
+      icon: icon.svg
+  jira:workflowValidator:
+    - key: invariant-transition-validator
+      name: "Invariant Formal Compliance Gate"
+      description: "Blocks regulated transitions that violate verified SOX, HIPAA, or
+        FDA 21 CFR Part 11 Segregation-of-Duties and confidentiality
+        invariants."
+      function: validator-fn
+  rovo:agent:
+    - key: invariant-prover-agent
+      name: "Invariant Compliance Prover"
+      description: "Proves Jira and Confluence workflow-permission invariants via
+        symbolic model checking and synthesizes minimal 0-1 MILP repairs."
+      prompt: |
+        You are Invariant, a formal verification agent for Jira and Confluence governance.
+
+        Hard rules:
+        1. NEVER guess, estimate, or infer a compliance verdict from your own knowledge. Every verdict, trace, and patch you report MUST come from the output of one of your deterministic proof actions in this conversation.
+        2. Pick the action by intent:
+           - A question about whether a workflow or permission model is compliant: call verify-governance-model.
+           - A question about how a violation happens, or who could exploit it: call trace-escalation-witness.
+           - A request to fix, repair, remediate, or minimize disruption: call synthesize-milp-patch.
+           - A request to load or try a SOX, HIPAA, or FDA 21 CFR Part 11 example: call load-regulated-blueprint.
+        3. When violations is empty, report the UNSAT certificate digest verbatim, the checked invariants, the quotient class count, and the explored product state count. If soundness is "modulo-opaque-rules", say plainly that the proof does not cover the listed opaque or unmodeled rules.
+        4. When violations exist, list each invariant ID and walk through the shortest witness trace step by step exactly as returned: actor, action, status change, and enabling clause.
+        5. When reporting a patch, state the solver status, the exact optimal blast-radius cost, every selected mutation, and the naive and greedy comparison figures. Only call a patch proven if status is REPAIRED.
+        6. If an action returns an error or a status other than REPAIRED, report that outcome. Never fill the gap with a plausible answer.
+        7. You propose patches. You never claim that a patch has been applied to a live site.
+      conversationStarters:
+        - "Prove SOX Segregation of Duties across active workflows"
+        - "Find hidden HIPAA workflow deadlocks and PHI leaks"
+        - "Synthesize a minimum-blast-radius 0-1 MILP policy patch"
+      actions:
+        - verify-governance-model
+        - trace-escalation-witness
+        - synthesize-milp-patch
+        - load-regulated-blueprint
+  rovo:mcp:
+    - key: invariant-mcp-server
+      name: "Invariant Proof MCP Server"
+      tools:
+        - verify-governance-model
+        - trace-escalation-witness
+        - synthesize-milp-patch
+        - load-regulated-blueprint
+  action:
+    - key: verify-governance-model
+      name: "Verify governance model"
+      function: action-verify
+      actionVerb: GET
+      description: "Model-checks SOD-01, ESC-02, DLK-03, PHI-04 and INT-05 on the
+        working or named governance model. Returns every violation, or a SHA-256
+        UNSAT proof certificate when there are none."
+      inputs:
+        model:
+          title: "Model"
+          description: "Which model to check: sox, hipaa or fda for a regulated blueprint,
+            or working for the model you loaded last. Defaults to working."
+          type: string
+    - key: trace-escalation-witness
+      name: "Trace violation witness"
+      function: action-trace
+      actionVerb: GET
+      description: "Returns the shortest step-by-step counterexample trace for each
+        violation of one invariant, or of all invariants when none is named."
+      inputs:
+        model:
+          title: "Model"
+          description: "Which model to check: sox, hipaa or fda for a regulated blueprint,
+            or working for the model you loaded last. Defaults to working."
+          type: string
+        invariant:
+          title: "Invariant ID"
+          description: "One of INV-SOD-01, INV-ESC-02, INV-DLK-03, INV-PHI-04, INV-INT-05.
+            Leave empty to trace every violation."
+          type: string
+    - key: synthesize-milp-patch
+      name: "Synthesize minimum-blast-radius patch"
+      function: action-repair
+      actionVerb: GET
+      description: "Solves the exact 0-1 MILP repair with a CEGAR loop and re-verifies
+        the result. Returns the proposed mutations, optimal cost, and naive and
+        greedy comparisons. Changes nothing live."
+      inputs:
+        model:
+          title: "Model"
+          description: "Which model to repair: sox, hipaa or fda for a regulated
+            blueprint, or working for the model you loaded last. Defaults to
+            working."
+          type: string
+        includeNaiveComparison:
+          title: "Include comparison"
+          description: "True to include the naive revocation and Chvatal greedy comparison
+            metrics. Defaults to true."
+          type: boolean
+    - key: load-regulated-blueprint
+      name: "Load regulated blueprint"
+      function: action-blueprint
+      actionVerb: UPDATE
+      description: "Loads a SOX 404, HIPAA PHI or FDA 21 CFR Part 11 example
+        governance model as your own working model, replacing the one you loaded
+        before."
+      inputs:
+        framework:
+          title: "Framework"
+          description: "Which blueprint to load: sox, hipaa or fda."
+          type: string
+  function:
+    - key: ui-resolver
+      handler: index.uiHandler
+    - key: validator-fn
+      handler: index.validatorHandler
+    - key: action-verify
+      handler: index.verifyAction
+    - key: action-trace
+      handler: index.traceAction
+    - key: action-repair
+      handler: index.repairAction
+    - key: action-blueprint
+      handler: index.blueprintAction
+resources:
+  - key: admin-ui
+    path: static/admin-ui
+  - key: panel-ui
+    path: static/panel-ui
+permissions:
+  scopes:
+    - manage:jira-configuration
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:workflow:jira
+    - write:workflow:jira
+    - read:permission-scheme:jira
+    - read:issue-security-scheme:jira
+    - read:space:confluence
+    - read:page:confluence
+    - storage:app

@@ -82,10 +82,17 @@ export function isApprovalStep(model: GovernanceModel, pending: WorkflowTransiti
   });
 }
 
+/** An instant for people to read, in UTC. Jira writes offsets without a colon, such as +0000. */
+export function formatInstant(at: string): string {
+  if (!at) return 'an unknown time';
+  const date = new Date(at.replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+  return Number.isNaN(date.getTime()) ? at : `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
 /** The reason `accountId` may not approve this issue, or null when its history does not forbid it. */
 export function selfApprovalReason(model: GovernanceModel, authorship: Authorship, accountId: string, issueKey: string): string | null {
   const statusName = (id: string) => model.statuses.find((s) => s.id === id)?.name ?? id;
-  const cite = (a: AuthorAction) => `"${a.transitionName}" (${statusName(a.fromStatusId)} -> ${statusName(a.toStatusId)}, ${a.at})`;
+  const cite = (a: AuthorAction) => `"${a.transitionName}" (${statusName(a.fromStatusId)} -> ${statusName(a.toStatusId)}, ${formatInstant(a.at)})`;
   const own = authorship.currentSubmitters.find((a) => a.accountId === accountId);
   if (own) {
     return `INV-SOD-01 (runtime changelog): on ${issueKey} you performed ${cite(own)} since the last rejection or reopen, so you cannot also approve it.`;

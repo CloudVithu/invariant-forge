@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadBlueprint } from '../src/blueprints';
 import { scanConfluencePagesExposure, scanIssueConfluenceLinks } from '../src/adapters/confluenceAdapter';
 import { classifyTransition } from '../src/adapters/jiraCompiler';
@@ -428,6 +428,19 @@ describe('buildJiraPatchPreviewAndApply', () => {
     expect(r.operations.every((o) => o.status === 'applied')).toBe(true);
     expect(site.calls.filter((c) => c.path === '/rest/api/3/workflows/update')).toHaveLength(1);
     expect(verifyGovernanceModel(r.rescanned!.model).violations).toEqual([]);
+  });
+
+  it('refuses to apply when its safety check cannot finish in time', async () => {
+    const { site, scanned, repair } = await liveRepair(updatable());
+    let now = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 60_000));
+    try {
+      const r = await buildJiraPatchPreviewAndApply(scanned.model, repair.selectedKnobs, true, { api: site, source: scanned.source });
+      expect(r).toMatchObject({ appliedLive: false, reason: expect.stringMatching(/too large to check/i) });
+    } finally {
+      clock.mockRestore();
+    }
+    expect(site.calls.some((c) => c.path === '/rest/api/3/workflows/update')).toBe(false);
   });
 
   it('refuses to apply when the live configuration drifted after the scan', async () => {

@@ -73,6 +73,7 @@ export interface GraphLayout {
 
 const NODE_W = 152;
 const GAP_X = 86;
+const PAGE_W = 176;
 const STEP_X = NODE_W + GAP_X;
 const ROW_GAP = 40;
 const LANE_GAP = 70;
@@ -192,7 +193,7 @@ export function layoutWorkflow(model: GovernanceModel, options: { focusPageId?: 
   const taken: number[] = [];
   const place = (wanted: number) => {
     let x = wanted;
-    while (taken.some((other) => Math.abs(other - x) < NODE_W + 30)) x += STEP_X / 2;
+    while (taken.some((other) => Math.abs(other - x) < PAGE_W + 12)) x += STEP_X / 2;
     taken.push(x);
     return x;
   };
@@ -214,9 +215,9 @@ export function layoutWorkflow(model: GovernanceModel, options: { focusPageId?: 
   const pages = attached
     .filter((l) => chosen.includes(l))
     .map((l): GraphPage => {
-      const lines = wrapLabel(l.title, 18, 2);
+      const lines = wrapLabel(l.title, 21, 3);
       const h = 34 + lines.length * 17;
-      return { id: l.pageId, lines, anonymous: l.anonymousAccess, cx: place(xOfColumn(0)), cy: laneTop + h / 2, w: NODE_W, h };
+      return { id: l.pageId, lines, anonymous: l.anonymousAccess, cx: place(xOfColumn(0) + (PAGE_W - NODE_W) / 2), cy: laneTop + h / 2, w: PAGE_W, h };
     });
 
   // ------------------------------------------------------------------------------------------------

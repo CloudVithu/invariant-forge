@@ -27,7 +27,7 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
       headline: `VIOLATIONS ${certain ? 'PROVEN' : 'POSSIBLE'} (${violations.length} Counterexample${violations.length === 1 ? '' : 's'})`,
       detail: conditional
         ? `${conditional} of ${violations.length} depend on a rule or page this app could not fully read.`
-        : 'Each one is a step-by-step run the current configuration allows.',
+        : 'The configuration allows every one of these runs.',
       digest: null,
       soundness: null,
       conditional,

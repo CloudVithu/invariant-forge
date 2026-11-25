@@ -244,10 +244,14 @@ function proposals(model: GovernanceModel): Array<{ mutation: Mutation; label: s
   return out;
 }
 
-/** Depends on the model alone, so a repair is optimal (or infeasible) over a fixed, reproducible set. */
-export function enumerateKnobs(model: GovernanceModel): CandidateKnob[] {
+/**
+ * Depends on the model alone, so a repair is optimal (or infeasible) over a fixed, reproducible set.
+ * `checkBudget` runs before each candidate is costed and may throw to abandon the enumeration.
+ */
+export function enumerateKnobs(model: GovernanceModel, checkBudget: () => void = () => {}): CandidateKnob[] {
   const knobs = new Map<string, CandidateKnob>();
   for (const { mutation, label, weight, naive } of proposals(model)) {
+    checkBudget();
     const id = canonicalJson(mutation);
     if (knobs.has(id)) continue;
     const broken = brokenPaths(model, applyMutations(model, [mutation]));

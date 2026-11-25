@@ -1,5 +1,5 @@
 body {
-  background: var(--card);
+  background: var(--panel);
 }
 .panel-page {
   display: flex;

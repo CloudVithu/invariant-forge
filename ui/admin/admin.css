@@ -29,7 +29,7 @@
   gap: 4px;
   padding: 4px;
   border-radius: 8px;
-  background: #e9ebee;
+  background: var(--track);
 }
 .choice-option {
   position: relative;
@@ -39,7 +39,7 @@
   cursor: pointer;
 }
 .choice-option:hover {
-  background: #ffffff80;
+  background: var(--veil);
 }
 .choice-option.is-chosen {
   background: var(--card);
@@ -94,7 +94,7 @@
   width: 100%;
   height: 32px;
   padding: 0 8px;
-  border: 1px solid #8590a2;
+  border: 1px solid var(--edge);
   border-radius: 3px;
   background: var(--card);
 }
@@ -113,7 +113,7 @@
   gap: 12px;
   padding: 14px 16px;
   background: var(--amber-bg);
-  color: var(--amber);
+  color: var(--amber-ink);
 }
 .proof-proven .verdict {
   background: var(--emerald-bg);
@@ -139,7 +139,7 @@
 }
 .verdict .hash,
 .verdict .pill {
-  background: #ffffffb3;
+  background: var(--tint-chip);
 }
 .telemetry {
   display: grid;
@@ -246,7 +246,7 @@
   border-color: var(--cobalt);
 }
 .finding.is-chosen .chip {
-  background: var(--card);
+  background: var(--tint-chip);
 }
 .finding-top {
   display: flex;
@@ -325,7 +325,7 @@
 
 .status-card {
   fill: var(--card);
-  stroke: #b3b9c4;
+  stroke: var(--node-line);
   stroke-width: 1.25;
 }
 .status-name {
@@ -359,16 +359,16 @@
   fill: var(--ink-2);
 }
 .edit-tag:not(.is-locked) {
-  fill: var(--amber);
+  fill: var(--amber-ink);
 }
 .override-icon {
   fill: none;
-  stroke: var(--amber);
+  stroke: var(--amber-ink);
   stroke-width: 2.4;
   stroke-linejoin: round;
 }
 .override-text {
-  fill: var(--amber);
+  fill: var(--amber-ink);
   font-weight: 600;
 }
 .is-unreachable {
@@ -404,12 +404,12 @@
 }
 .page-card {
   fill: var(--card);
-  stroke: #b3b9c4;
+  stroke: var(--node-line);
   stroke-width: 1.25;
 }
 .page-fold {
   fill: none;
-  stroke: #b3b9c4;
+  stroke: var(--node-line);
   stroke-width: 1.25;
 }
 .page-kind {
@@ -424,7 +424,7 @@
 
 .edge-line {
   fill: none;
-  stroke: #8590a2;
+  stroke: var(--edge);
   stroke-width: 1.5;
 }
 .edge-approve .edge-line {
@@ -441,7 +441,7 @@
   stroke-width: 2;
 }
 .edge-hold .edge-line {
-  stroke: var(--amber);
+  stroke: var(--amber-line);
   stroke-dasharray: 7 4;
 }
 .edge.is-visited .edge-line,
@@ -472,7 +472,7 @@
   fill: var(--ink-2);
 }
 .arrow {
-  fill: #8590a2;
+  fill: var(--edge);
 }
 .arrow-approve {
   fill: var(--violet);
@@ -481,7 +481,7 @@
   fill: var(--teal);
 }
 .arrow-hold {
-  fill: var(--amber);
+  fill: var(--amber-line);
 }
 .arrow-trace {
   fill: var(--cobalt);
@@ -505,7 +505,7 @@
   fill: var(--cobalt);
 }
 .step-badge text {
-  fill: #ffffff;
+  fill: var(--on-bold);
   font-size: 12px;
   font-weight: 700;
 }
@@ -513,20 +513,20 @@
   fill: var(--crimson);
 }
 .blocked-mark path {
-  stroke: #ffffff;
+  stroke: var(--on-bold);
   stroke-width: 2;
   stroke-linecap: round;
 }
 .token {
   fill: var(--cobalt);
-  stroke: #ffffff;
+  stroke: var(--on-bold);
   stroke-width: 3;
 }
 .callout rect {
   fill: var(--cobalt);
 }
 .callout text {
-  fill: #ffffff;
+  fill: var(--on-bold);
   font-size: 13px;
   font-weight: 600;
 }
@@ -580,7 +580,7 @@
 .timeline .is-now button {
   border-color: var(--cobalt);
   background: var(--cobalt);
-  color: #ffffff;
+  color: var(--on-bold);
 }
 
 .step-detail {
@@ -606,7 +606,7 @@
   gap: 6px;
 }
 .step-card .chip {
-  background: #ffffffb3;
+  background: var(--tint-chip);
 }
 .step-action {
   font-size: 16px;
@@ -892,7 +892,7 @@ summary {
 .path-absent,
 .path-unavailable,
 .path-unknown {
-  color: #626f86;
+  color: var(--ink-3);
 }
 .actions {
   display: flex;
@@ -927,7 +927,7 @@ summary {
 
 /* Certificate */
 .certificate {
-  border-top: 4px solid var(--amber);
+  border-top: 4px solid var(--amber-ink);
 }
 .certificate-proven {
   border-top-color: var(--emerald);

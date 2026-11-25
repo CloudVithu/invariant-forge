@@ -1,5 +1,5 @@
 import { canonicalJson, holderKey } from '../engine/ast';
-import { doneReachability } from '../engine/cegarRepair';
+import { stranded as strandedProjects } from '../engine/cegarRepair';
 import type { CandidateKnob } from '../engine/knobs';
 import { verifyGovernanceModel } from '../engine/modelChecker';
 import { applyMutations, nodeAt, type Mutation } from '../engine/mutations';
@@ -400,6 +400,9 @@ function previewOperation(model: GovernanceModel, knob: CandidateKnob, source: L
   }
 }
 
+/** Checks around a live write share one invocation with two scans, so they get little time and refuse when it runs out. */
+const PRECHECK_BUDGET_MS = 4_000;
+
 const governanceOf = (m: GovernanceModel) =>
   canonicalJson({ statuses: m.statuses, transitions: m.transitions, permissionGrants: m.permissionGrants, confidentialSecurityHolders: m.confidentialSecurityHolders });
 
@@ -442,15 +445,16 @@ export async function buildJiraPatchPreviewAndApply(
     // The whole patch was proven; applying only its workflow part must not be worse than doing nothing.
     const mutations = workflowKnobs.map((k) => k.mutation);
     const partial = applyMutations(fresh.model, mutations);
-    const present = new Set(verifyGovernanceModel(fresh.model).violations.map((v) => v.key));
-    const after = verifyGovernanceModel(partial);
+    const deadline = performance.now() + PRECHECK_BUDGET_MS;
+    const before = verifyGovernanceModel(fresh.model, { deadline });
+    const after = verifyGovernanceModel(partial, { deadline });
+    if (!before.complete || !after.complete) return refuse('The configuration is too large to check in the time Jira allows, so nothing was applied.');
+    const present = new Set(before.violations.map((v) => v.key));
     const introduced = after.violations.filter((v) => !present.has(v.key));
-    const reachedBefore = doneReachability(fresh.model);
-    const stranded = Object.entries(doneReachability(partial)).filter(([key, ok]) => !ok && reachedBefore[key]).map(([key]) => key);
-    if (!after.complete || introduced.length || stranded.length) {
-      return refuse(
-        `Applying only the workflow changes would create a new violation or strand a project (${[...introduced.map((v) => v.key), ...stranded].join(', ') || 'verification incomplete'}). Apply the manual operations first.`,
-      );
+    const already = new Set(strandedProjects(fresh.model, before));
+    const stranded = strandedProjects(partial, after).filter((key) => !already.has(key));
+    if (introduced.length || stranded.length) {
+      return refuse(`Applying only the workflow changes would create a new violation or strand a project (${[...introduced.map((v) => v.key), ...stranded].join(', ')}). Apply the manual operations first.`);
     }
 
     const groupIds = { ...fresh.source.groupIds };
@@ -473,7 +477,7 @@ export async function buildJiraPatchPreviewAndApply(
     try {
       applied.rescanned = await rescan();
       const expected = new Set(after.violations.map((v) => v.key));
-      const unexpected = verifyGovernanceModel(applied.rescanned.model).violations.filter((v) => !expected.has(v.key));
+      const unexpected = verifyGovernanceModel(applied.rescanned.model, { deadline: performance.now() + PRECHECK_BUDGET_MS }).violations.filter((v) => !expected.has(v.key));
       if (unexpected.length) applied.reason = `Jira now holds findings the preview did not predict: ${unexpected.map((v) => v.key).join(', ')}.`;
     } catch (error) {
       applied.reason = `The update was accepted, but reading it back failed: ${error instanceof Error ? error.message : String(error)}. Scan again.`;

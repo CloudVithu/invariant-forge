@@ -19,6 +19,8 @@ export const storeKeys = {
   /** The unpatched model behind a simulated repair, so that a later live apply starts from reality. */
   repairBase: (accountId: string) => `repair-base:${accountId}`,
   liveSource: (accountId: string) => `live-source:${accountId}`,
+  /** What the caller's last live scan inferred, excluded or could not read. */
+  scanReport: (accountId: string) => `scan-report:${accountId}`,
   /** Verified live configuration of a project, consumed by the workflow validator. Admin-written. */
   live: (projectKey: string) => `live-model:${projectKey}`,
   liveMeta: (projectKey: string) => `live-meta:${projectKey}`,
@@ -32,6 +34,12 @@ export interface WorkingMeta {
   source: string;
   simulated: boolean;
   appliedLive: boolean;
+}
+
+export interface ScanReport {
+  warnings: string[];
+  excludedProjects: Array<{ projectKey: string; reason: string }>;
+  classifications: Array<{ transitionId: string; name: string; transitionClass: string }>;
 }
 
 export async function saveWorkingModel(store: ModelStore, accountId: string, model: GovernanceModel, meta: WorkingMeta): Promise<void> {
@@ -52,6 +60,10 @@ async function resolveModel(store: ModelStore, accountId: string | null, request
   return model;
 }
 
+/** Rovo stops an action after 25 s; an unfinished search is reported as such and certifies nothing. */
+const ACTION_VERIFY_MS = 12_000;
+const verifyInTime = (model: GovernanceModel) => verifyGovernanceModel(model, { deadline: performance.now() + ACTION_VERIFY_MS });
+
 export interface VerifySummary {
   ok: true;
   modelId: string;
@@ -67,7 +79,7 @@ export interface VerifySummary {
 export async function verifyAction(store: ModelStore, accountId: string | null, input: { model?: string }): Promise<VerifySummary | Failure> {
   try {
     const model = await resolveModel(store, accountId, input.model);
-    const r = verifyGovernanceModel(model);
+    const r = verifyInTime(model);
     return {
       ok: true,
       modelId: model.modelId,
@@ -96,6 +108,8 @@ export async function verifyAction(store: ModelStore, accountId: string | null, 
 export interface TraceSummary {
   ok: true;
   modelId: string;
+  /** Present when the search stopped early. */
+  incomplete?: string;
   traces: Array<{ invariant: InvariantId; title: string; description: string; projectKeys: string[]; conditional: boolean; steps: WitnessStep[] }>;
 }
 
@@ -105,10 +119,11 @@ export async function traceAction(store: ModelStore, accountId: string | null, i
     if (wanted !== '' && !(CHECKED_INVARIANTS as string[]).includes(wanted))
       throw new Error(`Unknown invariant "${input.invariant}". Use one of: ${CHECKED_INVARIANTS.join(', ')}.`);
     const model = await resolveModel(store, accountId, input.model);
-    const { violations } = verifyGovernanceModel(model);
+    const { violations, complete } = verifyInTime(model);
     return {
       ok: true,
       modelId: model.modelId,
+      ...(complete ? {} : { incomplete: 'The search stopped early, so other violations may exist.' }),
       traces: violations
         .filter((v) => wanted === '' || v.invariant === wanted)
         .map(({ invariant, title, description, projectKeys, conditional, witness }) => ({ invariant, title, description, projectKeys, conditional, steps: witness })),

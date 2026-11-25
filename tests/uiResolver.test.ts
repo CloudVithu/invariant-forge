@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { loadBlueprint } from '../src/blueprints';
 import { createUiHandlers, UI_RESOLVER_KEYS } from '../src/resolvers/uiResolver';
 import { evaluateTransition, loadBlueprintAction, type ModelStore } from '../src/services/actions';
-import { analyzeAuthorship, selfApprovalReason, type IssueHistory, type StatusChange } from '../src/services/changelogSod';
+import { analyzeAuthorship, formatInstant, selfApprovalReason, type IssueHistory, type StatusChange } from '../src/services/changelogSod';
 import { createKvStore } from '../src/services/kvStore';
 import type { GovernanceModel } from '../src/types/governance';
 import { any, byId, cleanModel, inGroup, isApproverField, transition, variant } from './fixtures';
@@ -43,8 +43,19 @@ describe('analyzeAuthorship', () => {
   it('cites the submission that makes approval self-approval', () => {
     const reason = reasonFor('ana', history('zed', ['ana', 'todo', 'review']))!;
     expect(reason).toContain('INV-SOD-01');
-    expect(reason).toContain('"submit" (todo -> review, 2026-11-10');
+    expect(reason).toContain('"submit" (todo -> review, 2026-11-10 09:00 UTC)');
     expect(reason).toContain('CHG-1');
+  });
+  it('formats the time of the submission for people, in UTC', () => {
+    expect(formatInstant('2026-11-20T08:00:00.000+0000')).toBe('2026-11-20 08:00 UTC');
+    expect(formatInstant('2026-11-20T01:15:30.000+0530')).toBe('2026-11-19 19:45 UTC');
+    expect(formatInstant('2026-11-20T23:30:00.000-08:00')).toBe('2026-11-21 07:30 UTC');
+    expect(formatInstant('2026-01-02T03:04:05Z')).toBe('2026-01-02 03:04 UTC');
+    expect(formatInstant('not a date')).toBe('not a date');
+    expect(formatInstant('')).toBe('an unknown time');
+  });
+  it('formats it in every reason that cites a submission', () => {
+    expect(reasonFor('ana', history('ana', ['ana', 'todo', 'review'], ['bo', 'review', 'todo']))).toMatch(/2026-11-10 09:00 UTC\)/);
   });
   it('allows somebody who did not author it', () => {
     expect(reasonFor('bo', history('ana', ['ana', 'todo', 'review']))).toBeNull();
@@ -265,6 +276,34 @@ describe('selectModelSource', () => {
     expect(store.read('live-meta:FIN').scannedAt).toBe('2026-11-25T12:00:00.000Z');
     expect(store.read('live-source:acc-admin').workflowId).toBe('wf-uuid-1');
   });
+  it('keeps the scan report for later page loads, but only while the live model is loaded', async () => {
+    const { call } = app();
+    expect((await call('getBootstrapState')).scan).toBeNull();
+    const r = await call('selectModelSource', { source: 'live', projectKeys: ['FIN', 'OTH'] });
+    expect(r.scan.excludedProjects.length).toBeGreaterThan(0);
+    expect((await call('getBootstrapState')).scan).toEqual(r.scan);
+    await call('applyMilpRepair', { applyLive: false });
+    expect((await call('getBootstrapState')).scan).toEqual(r.scan);
+    expect((await call('getBootstrapState', {}, 'acc-other')).scan).toBeNull();
+    await call('selectModelSource', { source: 'sox' });
+    expect((await call('getBootstrapState')).scan).toBeNull();
+  });
+  it('replaces the report on the next scan', async () => {
+    const { call } = app();
+    await call('selectModelSource', { source: 'live', projectKeys: ['FIN', 'OTH'] });
+    await call('selectModelSource', { source: 'live', projectKeys: ['FIN'] });
+    expect((await call('getBootstrapState')).scan.excludedProjects).toEqual([]);
+  });
+  it('ignores a stored report that belongs to another model', async () => {
+    const { call, store } = app();
+    await call('selectModelSource', { source: 'live', projectKeys: ['FIN'] });
+    await store.set('scan-report:acc-admin', { ...(store.read('scan-report:acc-admin') as object), modelId: 'live-ZZZ' });
+    expect((await call('getBootstrapState')).scan).toBeNull();
+    // A blueprint never carries one, whatever is stored.
+    await call('selectModelSource', { source: 'sox' });
+    await store.set('scan-report:acc-admin', { ...(store.read('scan-report:acc-admin') as object), modelId: 'blueprint-sox' });
+    expect((await call('getBootstrapState')).scan).toBeNull();
+  });
   it('never lets a non-administrator change what is enforced', async () => {
     const { call, store } = app({ admin: false });
     const r = await call('selectModelSource', { source: 'live', projectKeys: ['FIN'] });
@@ -413,6 +452,19 @@ describe('seedDemoWorkflow and setValidatorMode', () => {
   });
 });
 
+describe('getIssueCompliancePanel consent', () => {
+  // Opening an issue may be somebody's first contact with the app, before any admin page.
+  const consentError = Object.assign(new Error('Authentication Required'), { name: 'NEEDS_AUTHENTICATION_ERR' });
+  const refusing = () => createUiHandlers({ store: memoryStore(), api: () => ({ requestJira: async () => { throw consentError; }, requestConfluence: async () => { throw consentError; } }) });
+  it('lets the missing-consent error reach Forge, which then shows its consent screen', async () => {
+    await expect(refusing().getIssueCompliancePanel({ payload: { issueKey: 'FIN-9' }, accountId: 'u', context: {} })).rejects.toBe(consentError);
+  });
+  it('still answers any other failure with an error object', async () => {
+    const other = createUiHandlers({ store: memoryStore(), api: () => ({ requestJira: async () => { throw new Error('socket closed'); }, requestConfluence: async () => { throw new Error('socket closed'); } }) });
+    expect(await other.getIssueCompliancePanel({ payload: { issueKey: 'FIN-9' }, accountId: 'u', context: {} })).toMatchObject({ ok: false, error: expect.stringContaining('socket closed') });
+  });
+});
+
 describe('getIssueCompliancePanel', () => {
   const issue = (statusId: string, security?: string) => ({
     'GET /rest/api/3/issue/FIN-9': {
@@ -449,6 +501,8 @@ describe('getIssueCompliancePanel', () => {
   it('tells the submitter they cannot approve their own issue, and why', async () => {
     const r = await panel('acc-dev-1');
     expect(r.sod).toMatchObject({ canCurrentUserApprove: false, reason: expect.stringContaining('INV-SOD-01') });
+    expect(r.sod.reason).toContain('2026-11-20 08:00 UTC');
+    expect(r.sod.reason).not.toMatch(/T08:00|\+0000/);
   });
   it('says no approval is pending outside an approval status', async () => {
     expect((await panel('acc-apr-1', { status: '10000' })).sod).toMatchObject({ canCurrentUserApprove: null, reason: expect.stringMatching(/no approval/i) });

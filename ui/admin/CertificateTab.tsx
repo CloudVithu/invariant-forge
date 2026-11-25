@@ -245,7 +245,9 @@ export function CertificateTab({
   const gaps = model.inputGaps ?? [];
   // Input gaps are repeated as warnings by the checker; show each once.
   const warnings = verification.warnings.filter((w) => w.code !== 'INPUT_GAP');
-  const notes = (scan?.warnings ?? []).filter((w) => !gaps.some((g) => g.message === w));
+  // Gaps and excluded projects are listed on their own, so their copies among the notes are dropped.
+  const excluded = scan?.excludedProjects ?? [];
+  const notes = (scan?.warnings ?? []).filter((w) => !gaps.some((g) => g.message === w) && !excluded.some((p) => w.startsWith(`Project ${p.projectKey} is not in this model`)));
   return (
     <div className="stack">
       <Certificate model={model} verification={verification} origin={origin} />
@@ -253,7 +255,7 @@ export function CertificateTab({
       <section className="card" aria-labelledby="diagnostics-title">
         <h2 id="diagnostics-title">Governance diagnostics</h2>
         {live && !scan && (
-          <p className="hint">The scan's own notes and excluded projects appear only right after a scan. Contractor status, clearance and transition classes are inferred from names, so scan again to review them.</p>
+          <p className="hint">This scan's notes were not stored. Contractor status, clearance and transition classes are inferred from names, so scan again to review them.</p>
         )}
         {gaps.length + warnings.length + notes.length + (scan?.excludedProjects.length ?? 0) === 0 ? (
           <p className="none">

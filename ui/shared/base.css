@@ -1,10 +1,16 @@
 :root {
   --canvas: #f7f8f9;
   --card: #ffffff;
+  --panel: #ffffff;
+  --sunken: #f1f2f4;
+  --track: #e9ebee;
+  --tint-chip: #ffffff;
   --line: #dcdfe4;
+  --node-line: #b3b9c4;
+  --edge: #8590a2;
   --ink: #172b4d;
   --ink-2: #44546f;
-  --sunken: #f1f2f4;
+  --ink-3: #5e6b82;
   --emerald: #1f845a;
   --emerald-ink: #216e4e;
   --emerald-bg: #dcfff1;
@@ -14,13 +20,88 @@
   --cobalt: #0c66e4;
   --cobalt-ink: #0055cc;
   --cobalt-bg: #e9f2ff;
-  --amber: #974f0c;
+  --amber-ink: #974f0c;
+  --amber-line: #974f0c;
   --amber-bg: #fff7d6;
   --violet: #6e5dc6;
   --teal: #206a83;
+  --on-bold: #ffffff;
+  --button: #091e420f;
+  --button-hover: #091e4224;
+  --veil: #ffffff80;
   --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Ubuntu, 'Helvetica Neue', sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
   color-scheme: light;
+}
+
+/* Jira's dark theme. Neutral surfaces follow the host's own tokens, so that the frame disappears into the page. */
+html[data-color-mode='dark'] {
+  --canvas: var(--ds-surface, #1d2125);
+  --card: var(--ds-surface-raised, #22272b);
+  --panel: var(--ds-surface, #1d2125);
+  --sunken: #2c333a;
+  --track: #161a1d;
+  --tint-chip: #161a1d;
+  --line: var(--ds-border, #3b444c);
+  --node-line: #738496;
+  --edge: #8c9bab;
+  --ink: var(--ds-text, #c7d1db);
+  --ink-2: var(--ds-text-subtle, #9fadbc);
+  --ink-3: #96a5b5;
+  --emerald: #4bce97;
+  --emerald-ink: #7ee2b8;
+  --emerald-bg: #1c3329;
+  --crimson: #f87168;
+  --crimson-ink: #ff9c8f;
+  --crimson-bg: #42221f;
+  --cobalt: #579dff;
+  --cobalt-ink: #85b8ff;
+  --cobalt-bg: #1c2b41;
+  --amber-ink: #f5cd47;
+  --amber-line: #e2b203;
+  --amber-bg: #332e1b;
+  --violet: #9f8fef;
+  --teal: #6cc3e0;
+  --on-bold: #161a1d;
+  --button: #a1bdd914;
+  --button-hover: #a6c5e229;
+  --veil: #a1bdd914;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-color-mode='auto'] {
+    --canvas: var(--ds-surface, #1d2125);
+    --card: var(--ds-surface-raised, #22272b);
+    --panel: var(--ds-surface, #1d2125);
+    --sunken: #2c333a;
+    --track: #161a1d;
+    --tint-chip: #161a1d;
+    --line: var(--ds-border, #3b444c);
+    --node-line: #738496;
+    --edge: #8c9bab;
+    --ink: var(--ds-text, #c7d1db);
+    --ink-2: var(--ds-text-subtle, #9fadbc);
+    --ink-3: #96a5b5;
+    --emerald: #4bce97;
+    --emerald-ink: #7ee2b8;
+    --emerald-bg: #1c3329;
+    --crimson: #f87168;
+    --crimson-ink: #ff9c8f;
+    --crimson-bg: #42221f;
+    --cobalt: #579dff;
+    --cobalt-ink: #85b8ff;
+    --cobalt-bg: #1c2b41;
+    --amber-ink: #f5cd47;
+    --amber-line: #e2b203;
+    --amber-bg: #332e1b;
+    --violet: #9f8fef;
+    --teal: #6cc3e0;
+    --on-bold: #161a1d;
+    --button: #a1bdd914;
+    --button-hover: #a6c5e229;
+    --veil: #a1bdd914;
+    color-scheme: dark;
+  }
 }
 
 *,
@@ -143,7 +224,7 @@ input {
 }
 .pill-withheld {
   background: var(--amber-bg);
-  color: var(--amber);
+  color: var(--amber-ink);
 }
 .pill-active {
   background: var(--cobalt-bg);
@@ -159,24 +240,24 @@ input {
   padding: 5px 12px;
   border: 1px solid transparent;
   border-radius: 3px;
-  background: #091e420f;
+  background: var(--button);
   color: var(--ink);
   font-weight: 500;
   cursor: pointer;
 }
 .button:hover {
-  background: #091e4224;
+  background: var(--button-hover);
 }
 .button-primary {
   background: var(--cobalt);
-  color: #ffffff;
+  color: var(--on-bold);
 }
 .button-primary:hover {
   background: var(--cobalt-ink);
 }
 .button-danger {
   background: var(--crimson);
-  color: #ffffff;
+  color: var(--on-bold);
 }
 .button-danger:hover {
   background: var(--crimson-ink);
@@ -188,7 +269,7 @@ input {
 }
 .button:disabled {
   background: var(--sunken);
-  color: #626f86;
+  color: var(--ink-3);
   cursor: not-allowed;
 }
 .button-row {
@@ -226,7 +307,7 @@ input {
   background: var(--amber-bg);
 }
 .banner-withheld > .icon {
-  color: var(--amber);
+  color: var(--amber-ink);
 }
 .banner-body {
   flex: 1 1 240px;

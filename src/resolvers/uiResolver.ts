@@ -13,7 +13,7 @@ import { asUserApi, jira, needsConsent, required, route, type ProductApi } from 
 import { BLUEPRINT_IDS, loadBlueprint, parseBlueprintId } from '../blueprints';
 import { synthesizeRepair, type RepairResult } from '../engine/cegarRepair';
 import { evalTransition, securityConfigured, startsFrom, Tri } from '../engine/guardEval';
-import { verifyGovernanceModel, type VerificationResult } from '../engine/modelChecker';
+import { validateModel, verifyGovernanceModel, type VerificationResult } from '../engine/modelChecker';
 import {
   decideTransition,
   loadBlueprintAction,
@@ -23,6 +23,7 @@ import {
   traceAction,
   verifyAction,
   type ModelStore,
+  type ScanReport,
   type ValidatorMode,
   type WorkingMeta,
 } from '../services/actions';
@@ -61,6 +62,8 @@ export interface UiDependencies {
 /** Forge UI invocations are limited to 25 s, so the heavy work gets explicit budgets. */
 const VERIFY_BUDGET_MS = 12_000;
 const REPAIR_BUDGET_MS = 8_000;
+/** Leaves time to store and return what was found, however long the calls before it took. */
+const INVOCATION_BUDGET_MS = 20_000;
 const PROJECT_KEY = /^[A-Z][A-Z0-9_]{0,19}$/i;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,19}-\d{1,10}$/i;
 
@@ -68,7 +71,8 @@ type Failure = { ok: false; error: string };
 const fail = (error: string, extra: Record<string, unknown> = {}) => ({ ok: false as const, error, ...extra });
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const verify = (model: GovernanceModel): VerificationResult => verifyGovernanceModel(model, { deadline: performance.now() + VERIFY_BUDGET_MS });
+const verify = (model: GovernanceModel, startedAt = performance.now()): VerificationResult =>
+  verifyGovernanceModel(model, { deadline: Math.min(performance.now() + VERIFY_BUDGET_MS, startedAt + INVOCATION_BUDGET_MS) });
 
 function blueprintCatalog() {
   return BLUEPRINT_IDS.map((id) => {
@@ -141,23 +145,40 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
     };
 
   /** The caller's working model, seeding SOX on first use so that no screen starts empty. */
-  async function workingModel(accountId: string): Promise<{ model: GovernanceModel; verification: VerificationResult; notice?: string }> {
+  async function workingModel(accountId: string): Promise<{ model: GovernanceModel; notice?: string }> {
     let notice: string | undefined;
     const stored = await store.get(storeKeys.working(accountId));
     if (stored) {
       try {
-        return { model: stored, verification: verify(stored) };
+        validateModel(stored);
+        return { model: stored };
       } catch (error) {
         notice = `Your stored model could not be read (${message(error)}), so the SOX example was loaded.`;
       }
     }
     const model = loadBlueprint('sox');
     await saveWorkingModel(store, accountId, model, { source: 'sox', simulated: false, appliedLive: false });
-    return { model, verification: verify(model), notice };
+    return { model, notice };
   }
 
   const liveSourceFor = async (accountId: string, model: GovernanceModel) =>
     model.framework === 'CUSTOM_LIVE' ? await store.get<LiveSource>(storeKeys.liveSource(accountId)) : undefined;
+
+  /** Kept with the model it describes, so that a report can never be shown next to a different scan. */
+  const saveScanReport = (accountId: string, scan: { model: GovernanceModel } & ScanReport) =>
+    store.set(storeKeys.scanReport(accountId), {
+      modelId: scan.model.modelId,
+      warnings: scan.warnings,
+      excludedProjects: scan.excludedProjects,
+      classifications: scan.classifications,
+    });
+
+  async function scanReportFor(accountId: string, model: GovernanceModel, origin: WorkingMeta): Promise<ScanReport | null> {
+    if (origin.source !== 'live') return null;
+    const stored = await store.get<ScanReport & { modelId: string }>(storeKeys.scanReport(accountId));
+    if (!stored || stored.modelId !== model.modelId) return null;
+    return { warnings: stored.warnings, excludedProjects: stored.excludedProjects, classifications: stored.classifications };
+  }
 
   const repairWorking = (model: GovernanceModel): RepairResult => synthesizeRepair(model, { maxRuntimeMs: REPAIR_BUDGET_MS });
 
@@ -169,7 +190,9 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
 
     getBootstrapState: signedIn(async (accountId) => {
       const caller = await callerOrNone(accountId);
-      const { model, verification, notice } = await workingModel(accountId);
+      const startedAt = performance.now();
+      const { model, notice } = await workingModel(accountId);
+      const verification = verify(model, startedAt);
       const enforcement =
         model.framework === 'CUSTOM_LIVE'
           ? await Promise.all(
@@ -180,12 +203,14 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
               })),
             )
           : [];
+      const origin = await metaOf(accountId, model);
       return {
         ok: true,
         caller,
-        origin: await metaOf(accountId, model),
+        origin,
         model,
         verification,
+        scan: await scanReportFor(accountId, model, origin),
         blueprints: blueprintCatalog(),
         enforcement,
         ...(notice ? { notice } : {}),
@@ -205,12 +230,14 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
         return { ok: true, origin, model, verification: verify(model) };
       }
 
+      const startedAt = performance.now();
       const caller = await verifyCallerPermissions(api());
       const scan = await scanLiveJiraGovernance({ projectKeys: projectKeys?.map((k) => k.toUpperCase()), confluencePageIds }, api());
-      const verification = verify(scan.model);
+      const verification = verify(scan.model, startedAt);
       const origin: WorkingMeta = { source: 'live', simulated: false, appliedLive: false };
       await saveWorkingModel(store, accountId, scan.model, origin);
       await store.set(storeKeys.liveSource(accountId), scan.source);
+      await saveScanReport(accountId, scan);
 
       let enforcement: { savedProjects: string[]; reason?: string };
       if (!caller.isJiraAdmin) {
@@ -241,6 +268,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
     }),
 
     applyMilpRepair: signedIn(async (accountId, { payload }) => {
+      const startedAt = performance.now();
       const applyLive = payload.applyLive === true;
       const current = (await workingModel(accountId)).model;
       const meta = await metaOf(accountId, current);
@@ -283,8 +311,9 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       let live: VerificationResult | null = null;
       let enforcementUpdated = false;
       if (actual) {
-        live = verify(actual.model);
+        live = verify(actual.model, startedAt);
         await store.set(storeKeys.liveSource(accountId), actual.source);
+        await saveScanReport(accountId, actual);
         if (live.complete && !actual.model.inputGaps?.some((g) => g.blocksProof)) {
           await saveEnforcedModel(actual.model, live);
           enforcementUpdated = true;
@@ -303,6 +332,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
         simulated: !settled,
         model: settled ? actual.model : patched,
         verification: settled ? live : repair.finalVerification,
+        ...(actual ? { scan: { warnings: actual.warnings, excludedProjects: actual.excludedProjects, classifications: actual.classifications } } : {}),
         live: { verification: live, manualSteps, enforcementUpdated, note: preview.reason },
         preview,
       };

@@ -3,7 +3,7 @@ import type { VerificationResult, Violation } from '../../src/engine/modelChecke
 import type { GovernanceModel } from '../../src/types/governance';
 import { gatePatterns, whyMissed, type ExitGates } from '../lib/explain';
 import { plural } from '../lib/format';
-import { parseStateSummary, registerTimeline, type RegisterKey } from '../lib/stateSummary';
+import { followsOneActor, parseStateSummary, registerTimeline, type RegisterKey } from '../lib/stateSummary';
 import { Banner, Icon, Pill } from '../shared/components';
 import { Canvas, Legend } from './Canvas';
 
@@ -18,6 +18,9 @@ const REGISTER_LABEL: Record<RegisterKey, string> = {
   submitted: 'Submitted',
   approved: 'Approved',
 };
+
+/** Where the register names people, these cells say who. */
+const BY_LABEL: Partial<Record<RegisterKey, string>> = { submitted: 'Submitted by', approved: 'Approved by' };
 
 function LockTable({ gates }: { gates: ExitGates }) {
   const mark = (open: boolean) => (
@@ -64,11 +67,8 @@ function Player({ violation, model, step, setStep, playing, setPlaying }: { viol
   const registers = useMemo(() => registerTimeline(violation, model), [violation, model]);
   const steps = violation.witness;
   const current = steps[step];
-  const candidateId = violation.replay?.candidate;
-  // Worth explaining only when the person the flags follow takes part in this run.
-  const candidate = violation.replay?.moves.some((m) => m.actor === candidateId || (m.kind !== 'transition' && m.target === candidateId))
-    ? model.users.find((u) => u.accountId === candidateId)?.displayName
-    : undefined;
+  const oneActor = followsOneActor(violation);
+  const candidate = oneActor ? model.users.find((u) => u.accountId === violation.replay?.candidate)?.displayName : undefined;
   const why = useMemo(() => whyMissed(violation, model), [violation, model]);
   const summary = current ? parseStateSummary(current.stateSummary) : null;
   const last = steps.length - 1;
@@ -139,7 +139,7 @@ function Player({ violation, model, step, setStep, playing, setPlaying }: { viol
                 <dl>
                   {registers[step].map((c) => (
                     <div key={c.key} className={c.changed ? 'cell is-changed' : 'cell'}>
-                      <dt>{REGISTER_LABEL[c.key]}</dt>
+                      <dt>{oneActor ? REGISTER_LABEL[c.key] : (BY_LABEL[c.key] ?? REGISTER_LABEL[c.key])}</dt>
                       <dd>
                         {c.value === 'true' ? 'yes' : c.value === 'false' ? 'no' : c.value}
                         {c.changed && <span className="changed">changed</span>}

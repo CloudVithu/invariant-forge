@@ -103,7 +103,8 @@ function doneIsDrawn(model: GovernanceModel): boolean {
   return false;
 }
 
-function stranded(model: GovernanceModel, result: VerificationResult): string[] {
+/** Projects whose issues can no longer travel to a DONE status. Meaningful only for a complete result. */
+export function stranded(model: GovernanceModel, result: VerificationResult): string[] {
   if (!doneIsDrawn(model)) return [];
   const done = new Set(model.statuses.filter((s) => s.category === 'DONE').map((s) => s.id));
   return model.projects.map((p) => p.projectKey).filter((k) => !result.reachableStatusIds[k]?.some((id) => done.has(id)));
@@ -122,6 +123,9 @@ interface Cut {
   blockers: Set<string>;
 }
 
+/** Raised deep inside the repair when its time is up; never leaves this module. */
+class BudgetExceeded extends Error {}
+
 class RepairSession {
   readonly pool = new Map<string, CandidateKnob>();
   readonly cuts: Cut[] = [];
@@ -133,7 +137,12 @@ class RepairSession {
     knobFilter: (knob: CandidateKnob) => boolean,
     private readonly deadline: number,
   ) {
-    for (const knob of enumerateKnobs(base)) if (knobFilter(knob)) this.pool.set(knob.id, knob);
+    for (const knob of enumerateKnobs(base, () => this.checkBudget())) if (knobFilter(knob)) this.pool.set(knob.id, knob);
+  }
+
+  /** Called before every piece of uncached work, the smallest unit that can be abandoned safely. */
+  private checkBudget(): void {
+    if (performance.now() >= this.deadline) throw new BudgetExceeded();
   }
 
   private keyOf(ids: Iterable<string>): string {
@@ -146,6 +155,7 @@ class RepairSession {
     const key = this.keyOf(list);
     let m = this.models.get(key);
     if (m === undefined) {
+      this.checkBudget();
       try {
         // Pool order keeps the result independent of selection order.
         const chosen = new Set(list);
@@ -173,6 +183,7 @@ class RepairSession {
   }
 
   private holds(ids: Iterable<string>, test: (m: GovernanceModel) => boolean): boolean {
+    this.checkBudget();
     const m = this.model(ids);
     return m !== null && test(m);
   }
@@ -397,10 +408,16 @@ const SKIPPED_STRATEGY: StrategyMetrics = { ...NO_STRATEGY, residualViolations: 
 function compareStrategies(session: RepairSession, selected: string[], initial: Violation[], expired: () => boolean): RepairResult['comparison'] {
   const optimal = session.metrics(selected);
   const skipped = { optimal, naive: SKIPPED_STRATEGY, greedy: SKIPPED_STRATEGY, savingsVsNaive: 0, savingsVsNaivePercent: 0, savingsVsGreedy: null, baselinesSkipped: true };
-  if (expired()) return skipped;
-  const naive = session.metrics(session.naiveRevocation(initial));
-  if (expired()) return skipped;
-  const greedy = session.metrics(greedyRepair(session));
+  let naive: StrategyMetrics;
+  let greedy: StrategyMetrics;
+  try {
+    if (expired()) return skipped;
+    naive = session.metrics(session.naiveRevocation(initial));
+    greedy = session.metrics(greedyRepair(session));
+  } catch (error) {
+    if (error instanceof BudgetExceeded) return skipped;
+    throw error;
+  }
   // A baseline measured after the deadline may rest on a cut-short search, so it is not reported.
   if (expired()) return skipped;
   return {
@@ -446,85 +463,94 @@ export function synthesizeRepair(input: GovernanceModel, options: RepairOptions 
   if (model.inputGaps?.some((g) => g.blocksProof)) {
     return finish('INCONCLUSIVE', 'The model has input gaps that block any proof, so no repair can be certified.');
   }
-  if (expired()) return outOfTime();
-  const initial = verifyGovernanceModel(model, { deadline });
-  result.initialViolations = initial.violations.length;
-  if (!initial.complete) return expired() ? outOfTime() : finish('INCONCLUSIVE', 'The model is too large to verify completely.');
-  const initiallyStranded = stranded(model, initial);
-  if (initial.violations.length === 0 && initiallyStranded.length === 0) {
-    result.patchedModel = model;
-    result.finalVerification = initial;
-    return finish('ALREADY_COMPLIANT');
+  try {
+    return solve();
+  } catch (error) {
+    if (error instanceof BudgetExceeded) return outOfTime();
+    throw error;
   }
 
-  const session = new RepairSession(model, options.knobFilter ?? (() => true), deadline);
-  let selection = new Set<string>();
-  let verdict = initial;
-  let lost = initiallyStranded;
-  const addCuts = (at: Set<string>, r: VerificationResult, projects: string[]): Cut[] => [
-    ...r.violations.map((v) => session.addViolationCut(v, at)),
-    ...projects.map((p) => session.addContinuityCut(p, at)),
-  ];
-
-  const limit = Math.max(1, options.maxIterations ?? MAX_ITERATIONS);
-  for (let iteration = 1; iteration <= limit; iteration++) {
+  function solve(): RepairResult {
     if (expired()) return outOfTime();
-    let fresh = addCuts(selection, verdict, lost);
-    if (iteration >= HARVEST_FROM) {
-      let probe = new Set(selection);
-      for (let depth = 0; depth < HARVEST_DEPTH && !expired(); depth++) {
-        probe = new Set(probe);
-        for (const cut of fresh) {
-          const id = session.cheapestBlocker(cut, probe);
-          if (id) probe.add(id);
+    const initial = verifyGovernanceModel(model, { deadline });
+    result.initialViolations = initial.violations.length;
+    if (!initial.complete) return expired() ? outOfTime() : finish('INCONCLUSIVE', 'The model is too large to verify completely.');
+    const initiallyStranded = stranded(model, initial);
+    if (initial.violations.length === 0 && initiallyStranded.length === 0) {
+      result.patchedModel = model;
+      result.finalVerification = initial;
+      return finish('ALREADY_COMPLIANT');
+    }
+
+    const session = new RepairSession(model, options.knobFilter ?? (() => true), deadline);
+    let selection = new Set<string>();
+    let verdict = initial;
+    let lost = initiallyStranded;
+    const addCuts = (at: Set<string>, r: VerificationResult, projects: string[]): Cut[] => [
+      ...r.violations.map((v) => session.addViolationCut(v, at)),
+      ...projects.map((p) => session.addContinuityCut(p, at)),
+    ];
+
+    const limit = Math.max(1, options.maxIterations ?? MAX_ITERATIONS);
+    for (let iteration = 1; iteration <= limit; iteration++) {
+      if (expired()) return outOfTime();
+      let fresh = addCuts(selection, verdict, lost);
+      if (iteration >= HARVEST_FROM) {
+        let probe = new Set(selection);
+        for (let depth = 0; depth < HARVEST_DEPTH && !expired(); depth++) {
+          probe = new Set(probe);
+          for (const cut of fresh) {
+            const id = session.cheapestBlocker(cut, probe);
+            if (id) probe.add(id);
+          }
+          const r = session.verify(probe);
+          if (!r || !r.complete || r.violations.length === 0) break;
+          fresh = addCuts(probe, r, []);
         }
-        const r = session.verify(probe);
-        if (!r || !r.complete || r.violations.length === 0) break;
-        fresh = addCuts(probe, r, []);
       }
+
+      if (expired()) return outOfTime();
+      const { milp, knobs } = session.problem();
+      const solved = solveMilp({ ...milp, maxRuntimeMs: Math.max(0, deadline - performance.now()) });
+      result.milp = {
+        variables: milp.costs.length,
+        coveringRows: milp.covering.length,
+        packingRows: milp.packing.length,
+        nodesExplored: result.milp.nodesExplored + solved.nodesExplored,
+        runtimeMs: result.milp.runtimeMs + solved.runtimeMs,
+      };
+      if (solved.timedOut) return outOfTime();
+      if (!solved.feasible) {
+        const impossible = session.cuts.filter((c) => c.requires.size === 0 && c.blockers.size === 0);
+        result.blocking = [...new Set((impossible.length ? impossible : session.cuts).map((c) => c.source))].sort();
+        return finish('INFEASIBLE');
+      }
+
+      selection = new Set(knobs.filter((_, j) => solved.solution[j] === 1).map((k) => k.id));
+      const patched = session.model(selection);
+      const check = session.verify(selection);
+      if (!patched || !check) return finish('INCONCLUSIVE', 'The selected mutations could not be applied together.');
+      if (!check.complete) return expired() ? outOfTime() : finish('INCONCLUSIVE', 'The patched model is too large to verify completely.');
+      verdict = check;
+      lost = stranded(patched, verdict);
+      result.iterations.push({
+        iteration,
+        cuts: session.cuts.length,
+        cost: solved.optimalCost,
+        selectedKnobIds: [...selection],
+        nodesExplored: solved.nodesExplored,
+        remaining: verdict.violations.map((v) => v.key),
+        strandedProjects: lost,
+      });
+      if (verdict.violations.length > 0 || lost.length > 0) continue;
+
+      result.selectedKnobs = [...selection].map((id) => session.pool.get(id)!);
+      result.optimalCost = solved.optimalCost;
+      result.patchedModel = patched;
+      result.finalVerification = verdict;
+      result.comparison = compareStrategies(session, [...selection], initial.violations, expired);
+      return finish('REPAIRED');
     }
-
-    if (expired()) return outOfTime();
-    const { milp, knobs } = session.problem();
-    const solved = solveMilp({ ...milp, maxRuntimeMs: Math.max(0, deadline - performance.now()) });
-    result.milp = {
-      variables: milp.costs.length,
-      coveringRows: milp.covering.length,
-      packingRows: milp.packing.length,
-      nodesExplored: result.milp.nodesExplored + solved.nodesExplored,
-      runtimeMs: result.milp.runtimeMs + solved.runtimeMs,
-    };
-    if (solved.timedOut) return outOfTime();
-    if (!solved.feasible) {
-      const impossible = session.cuts.filter((c) => c.requires.size === 0 && c.blockers.size === 0);
-      result.blocking = [...new Set((impossible.length ? impossible : session.cuts).map((c) => c.source))].sort();
-      return finish('INFEASIBLE');
-    }
-
-    selection = new Set(knobs.filter((_, j) => solved.solution[j] === 1).map((k) => k.id));
-    const patched = session.model(selection);
-    const check = session.verify(selection);
-    if (!patched || !check) return finish('INCONCLUSIVE', 'The selected mutations could not be applied together.');
-    if (!check.complete) return expired() ? outOfTime() : finish('INCONCLUSIVE', 'The patched model is too large to verify completely.');
-    verdict = check;
-    lost = stranded(patched, verdict);
-    result.iterations.push({
-      iteration,
-      cuts: session.cuts.length,
-      cost: solved.optimalCost,
-      selectedKnobIds: [...selection],
-      nodesExplored: solved.nodesExplored,
-      remaining: verdict.violations.map((v) => v.key),
-      strandedProjects: lost,
-    });
-    if (verdict.violations.length > 0 || lost.length > 0) continue;
-
-    result.selectedKnobs = [...selection].map((id) => session.pool.get(id)!);
-    result.optimalCost = solved.optimalCost;
-    result.patchedModel = patched;
-    result.finalVerification = verdict;
-    result.comparison = compareStrategies(session, [...selection], initial.violations, expired);
-    return finish('REPAIRED');
+    return finish('ITERATION_LIMIT');
   }
-  return finish('ITERATION_LIMIT');
 }

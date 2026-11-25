@@ -75,7 +75,7 @@ async function spaceReaders(api: ProductApi, spaceId: string): Promise<SpaceRead
       else readers.unresolved = true;
     }
     const next: string | undefined = reply.data._links?.next;
-    cursor = next ? new URL(next, 'https://confluence.invalid').searchParams.get('cursor') : null;
+    cursor = next ? new URLSearchParams(next.slice(next.indexOf('?') + 1)).get('cursor') : null;
     if (!cursor) return readers;
   }
   readers.unresolved = true;

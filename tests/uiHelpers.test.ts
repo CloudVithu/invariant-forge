@@ -7,7 +7,7 @@ import { CHECKED_INVARIANTS, verifyGovernanceModel, type VerificationResult, typ
 import { createUiHandlers } from '../src/resolvers/uiResolver';
 import type { GovernanceModel, WorkflowTransitionSpec } from '../src/types/governance';
 import { bezierPoint, layoutWorkflow, wrapLabel, type Box } from '../ui/lib/graphLayout';
-import { parseStateSummary, registerTimeline } from '../ui/lib/stateSummary';
+import { followsOneActor, parseStateSummary, registerTimeline } from '../ui/lib/stateSummary';
 import { replayPath } from '../ui/lib/trace';
 import { masterVerdict, panelProof, sodBadge, pagePill } from '../ui/lib/verdict';
 import { exitGates, whyMissed } from '../ui/lib/explain';
@@ -68,6 +68,28 @@ describe('registerTimeline', () => {
     v.replay!.start = { ...v.replay!.start, statusId: 'backlog' };
     v.replay!.moves = v.replay!.moves.slice(1);
     expect(changed(v, loadBlueprint('sox'))[0]).toEqual(['approver']);
+  });
+  describe('in a finding that is about the issue rather than one person', () => {
+    const at = (id: BlueprintId, invariant: string, step: number) =>
+      Object.fromEntries(registerTimeline(violation(id, invariant), loadBlueprint(id))[step].map((c) => [c.key, c.value]));
+    it('names people instead of saying self', () => {
+      expect(at('sox', 'INV-DLK-03', 1)).toMatchObject({ assignee: 'Dana Petrov', approver: 'none' });
+      for (const id of BLUEPRINT_IDS)
+        for (const v of verified[id].violations.filter((x) => !followsOneActor(x)))
+          for (const cell of registerTimeline(v, loadBlueprint(id)).flat()) expect(cell.value, `${v.key} ${cell.key}`).not.toMatch(/^self$|^other \(/);
+    });
+    it('says who submitted and who approved, not whether one arbitrary person did', () => {
+      expect(at('sox', 'INV-INT-05', 2)).toMatchObject({ submitted: 'Dana Petrov', approved: 'nobody' });
+      expect(at('sox', 'INV-INT-05', 5)).toMatchObject({ submitted: 'Dana Petrov', approved: 'Helen Marsh', resolution: 'set' });
+      expect(changed(violation('sox', 'INV-INT-05'), loadBlueprint('sox'))[3]).toEqual(['status', 'approved']);
+    });
+    it('keeps self where one person is the point', () => {
+      expect(violation('sox', 'INV-SOD-01') && followsOneActor(violation('sox', 'INV-SOD-01'))).toBe(true);
+      expect(followsOneActor(violation('sox', 'INV-ESC-02'))).toBe(true);
+      expect(followsOneActor(verified.hipaa.violations.find((v) => v.goal.kind === 'admit')!)).toBe(true);
+      expect([violation('sox', 'INV-DLK-03'), violation('sox', 'INV-INT-05'), verified.hipaa.violations.find((v) => v.goal.kind === 'securityDrop')!].map(followsOneActor)).toEqual([false, false, false]);
+      expect(at('sox', 'INV-SOD-01', 4)).toMatchObject({ assignee: 'self', submitted: 'true', approved: 'true' });
+    });
   });
   it('has no register for a Confluence finding', () => {
     expect(registerTimeline(violation('hipaa', 'INV-PHI-04'), loadBlueprint('hipaa'))).toEqual([]);
@@ -191,6 +213,18 @@ describe('layoutWorkflow', () => {
     expect(shown.pages.map((p) => p.id)).not.toContain('1');
     expect(shown.pages.length).toBeLessThanOrEqual(3);
     expect(shown.hiddenPages).toBe(4 - shown.pages.length);
+  });
+  it('shows blueprint page titles in full, inside their cards', () => {
+    for (const id of BLUEPRINT_IDS) {
+      const model = loadBlueprint(id);
+      const g = layoutWorkflow(model);
+      for (const p of g.pages) {
+        expect(p.lines.join(' ')).toBe(model.confluenceLinks.find((l) => l.pageId === p.id)!.title);
+        // 13px semibold averages under 7.4px per character.
+        expect(Math.max(...p.lines.map((l) => l.length)) * 7.4).toBeLessThanOrEqual(p.w - 16);
+        expect(p.h).toBeGreaterThanOrEqual(26 + p.lines.length * 17);
+      }
+    }
   });
   it('survives a workflow without an initial transition', () => {
     expect(layoutWorkflow({ ...many, transitions: many.transitions.filter((x) => x.type !== 'initial') }).nodes).toHaveLength(many.statuses.length);
@@ -409,6 +443,57 @@ describe('backend contract', () => {
     expect(layoutWorkflow(applied.model).nodes.map((n) => n.id)).toEqual(layoutWorkflow(boot.model).nodes.map((n) => n.id));
     const reset = await call('selectModelSource', { source: 'sox' });
     expect(reset.verification.violations).toHaveLength(6);
+  });
+});
+
+describe('theme', () => {
+  const css = readFileSync(path.resolve(import.meta.dirname, '..', 'ui', 'shared', 'base.css'), 'utf8');
+  const block = (selector: string) => {
+    const at = css.indexOf(`${selector} {`);
+    expect(at, selector).toBeGreaterThanOrEqual(0);
+    const body = css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
+    // Host tokens win at run time; their fallbacks are what can be checked here.
+    return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*(?:var\(--ds-[\w-]+,\s*)?(#[0-9a-f]{6})\)?;/g)].map((m) => [m[1], m[2]]));
+  };
+  const light = block(':root');
+  const dark = { ...light, ...block("html[data-color-mode='dark']") };
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const text: Array<[string, string]> = [
+    ...['canvas', 'card', 'sunken', 'track'].flatMap((s): Array<[string, string]> => [['ink', s], ['ink-2', s]]),
+    ...['emerald', 'crimson', 'cobalt', 'amber'].flatMap((c): Array<[string, string]> => [[`${c}-ink`, `${c}-bg`], ['ink', `${c}-bg`], ['ink-2', `${c}-bg`], [`${c}-ink`, 'card'], [`${c}-ink`, 'tint-chip']]),
+    ['on-bold', 'cobalt'], ['on-bold', 'cobalt-ink'], ['on-bold', 'crimson'], ['ink', 'tint-chip'], ['ink-3', 'card'], ['ink-3', 'sunken'], ['cobalt-ink', 'canvas'], ['cobalt-ink', 'card'],
+  ];
+  const graphic: Array<[string, string]> = ['edge', 'cobalt', 'crimson', 'amber-line', 'violet', 'teal', 'emerald'].map((c): [string, string] => [c, 'card']).concat([['crimson', 'crimson-bg'], ['cobalt', 'crimson-bg']]);
+  const themes: Array<[string, Record<string, string>]> = [['light', light], ['dark', dark]];
+  it.each(themes)('%s: text meets WCAG AA and graphics meet 3:1', (_n, t) => {
+    for (const [fg, bg] of text) expect(contrast(t[fg], t[bg]), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    for (const [fg, bg] of graphic) expect(contrast(t[fg], t[bg]), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
+  });
+  it('overrides every colour token in dark mode', () => {
+    expect(Object.keys(block("html[data-color-mode='dark']")).sort()).toEqual(Object.keys(light).sort());
+  });
+  it('follows the system only when the host says auto', () => {
+    const auto = css.slice(css.indexOf('@media (prefers-color-scheme: dark)'));
+    expect(auto).toMatch(/html\[data-color-mode='auto'\]/);
+    const inAuto = block("html[data-color-mode='auto']");
+    expect(inAuto).toEqual(block("html[data-color-mode='dark']"));
+  });
+  it('keeps every other colour in the token block, so that nothing stays light', () => {
+    for (const file of ['shared/base.css', 'admin/admin.css', 'panel/panel.css']) {
+      const sheet = readFileSync(path.resolve(import.meta.dirname, '..', 'ui', file), 'utf8');
+      const rules = sheet.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[\w-]+:[^;]*;/g, '');
+      expect([...rules.matchAll(/#[0-9a-f]{3,8}\b|\brgba?\(|\b(?:white|black)\b(?!-)/gi)].map((m) => m[0]), file).toEqual([]);
+    }
+  });
+  it('asks the host for its theme in both entry points', () => {
+    for (const app of ['admin', 'panel']) expect(readFileSync(path.resolve(import.meta.dirname, '..', 'ui', app, 'main.tsx'), 'utf8')).toMatch(/followHostTheme\(\)/);
   });
 });
 

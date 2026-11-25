@@ -44,7 +44,7 @@ export function App() {
     try {
       const state = await call<BootstrapState>('getBootstrapState');
       setBoot(state);
-      setBench({ model: state.model, verification: state.verification, origin: state.origin, scan: null });
+      setBench({ model: state.model, verification: state.verification, origin: state.origin, scan: state.scan });
       setNotice(state.notice ?? null);
     } catch (e) {
       setError(errorText(e));
@@ -123,7 +123,7 @@ export function App() {
     setOutcome(null);
     try {
       const r = await call<ApplyResponse>('applyMilpRepair', { applyLive });
-      setBench({ ...bench, model: r.model, verification: r.verification, origin: { source: bench.origin.source, simulated: r.simulated, appliedLive: r.appliedLive } });
+      setBench({ ...bench, model: r.model, verification: r.verification, origin: { source: bench.origin.source, simulated: r.simulated, appliedLive: r.appliedLive }, scan: r.scan ?? bench.scan });
       setOutcome({ kind: r.appliedLive ? 'live' : 'simulated', message: r.note ?? null, live: r.live ?? null, preview: r.preview });
       if (applyLive) await refreshEnforcement();
     } catch (e) {

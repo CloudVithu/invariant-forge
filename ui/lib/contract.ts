@@ -1,16 +1,15 @@
 import type { CallerPermissions } from '../../src/adapters/jiraCaller';
 import type { PatchOperation, PatchResult } from '../../src/adapters/jiraPatch';
-import type { LiveScanResult } from '../../src/adapters/jiraScan';
 import type { SeedResult } from '../../src/adapters/jiraSeed';
 import type { RepairResult } from '../../src/engine/cegarRepair';
 import type { VerificationResult } from '../../src/engine/modelChecker';
 import type { PanelPage, UiResolverKey } from '../../src/resolvers/uiResolver';
-import type { ValidatorMode, WorkingMeta } from '../../src/services/actions';
+import type { ScanReport, ValidatorMode, WorkingMeta } from '../../src/services/actions';
 import type { GovernanceModel } from '../../src/types/governance';
 
 /** What src/resolvers/uiResolver.ts answers. Types only: nothing here reaches the bundle. */
 
-export type { PatchOperation, PatchResult, PanelPage, RepairResult, SeedResult, UiResolverKey, ValidatorMode, WorkingMeta };
+export type { PatchOperation, PatchResult, PanelPage, RepairResult, ScanReport, SeedResult, UiResolverKey, ValidatorMode, WorkingMeta };
 
 export interface BlueprintEntry {
   id: string;
@@ -36,10 +35,10 @@ export interface BootstrapState {
   verification: VerificationResult;
   blueprints: BlueprintEntry[];
   enforcement: ProjectEnforcement[];
+  /** The last live scan's report, while its model is loaded. */
+  scan: ScanReport | null;
   notice?: string;
 }
-
-export type ScanReport = Pick<LiveScanResult, 'warnings' | 'excludedProjects' | 'classifications'>;
 
 export interface SourceResult {
   ok: true;
@@ -72,6 +71,8 @@ export interface ApplyResponse {
   verification: VerificationResult;
   preview: PatchResult;
   live?: LiveOutcome;
+  /** Fresh report from the rescan after a live apply. */
+  scan?: ScanReport;
   note?: string;
 }
 

@@ -5,11 +5,13 @@ import {
   Tri,
   canAssign,
   canEditFields,
+  carriesRuntimeGate,
   evalTransition,
   initialIssueState,
   isUndecidableRule,
   isVisible,
   matchesHolder,
+  progressOf,
   securityConfigured,
   startsFrom,
   type Derivation,
@@ -101,7 +103,9 @@ export type WarningCode =
   | 'UNLISTED_CONFLUENCE_VIEWERS'
   | 'MULTIPLE_WORKFLOWS'
   | 'STATE_LIMIT'
-  | 'INPUT_GAP';
+  | 'INPUT_GAP'
+  /** Informational: which transitions carry this app's validator. */
+  | 'RUNTIME_GATE';
 
 export interface VerificationWarning {
   code: WarningCode;
@@ -115,7 +119,8 @@ export interface ProofCertificate {
   /**
    * 'modulo-opaque-rules' when the model contains undecidable rules. Safety invariants are then still
    * over-approximated, but absence of deadlock is not established for statuses that depend on them.
-   * The same value marks a live scan with non-blocking input gaps: see the INPUT_GAP warnings.
+   * The same value marks a live scan with non-blocking input gaps (see the INPUT_GAP warnings), and any
+   * PROGRESS_UNDECIDABLE finding, including progress that only this app's own validator stands in.
    */
   soundness: 'exact' | 'modulo-opaque-rules';
   checkedInvariants: InvariantId[];
@@ -221,6 +226,8 @@ function colleaguesOf(q: PrincipalQuotient, own: ActorArchetype, candidate: Prin
 class Exploration {
   readonly firedTransitions = new Set<string>();
   readonly undecidableProgress = new Set<string>();
+  /** Set when issues can be created, but by no step that is certain to be allowed. */
+  creationUnproven = false;
   readonly reachedStatuses = new Set<string>();
   readonly findings = new Map<string, { finding: Finding; node: number; move: Move | null }>();
   truncated = false;
@@ -239,6 +246,9 @@ class Exploration {
   /** Edges that stay within a status, for deadlock analysis. */
   private readonly innerFrom: number[] = [];
   private readonly innerTo: number[] = [];
+  /** What each inner edge proves about getting somewhere. */
+  private readonly innerProgress: Tri[] = [];
+  private readonly gated: boolean[];
   private readonly exits: number[] = [];
 
   constructor(
@@ -258,6 +268,7 @@ class Exploration {
     this.outgoing = model.statuses.map((s) =>
       model.transitions.flatMap((t, i) => (t.type !== 'initial' && startsFrom(t, s.id) ? [i] : [])),
     );
+    this.gated = model.transitions.map(carriesRuntimeGate);
     const cells = model.statuses.length * actors.length * 128;
     this.transitionMemo = new Int8Array(cells * Math.max(1, model.transitions.length)).fill(-1);
     this.permissionMemo = new Int8Array(cells * 2).fill(-1);
@@ -508,9 +519,12 @@ class Exploration {
       } else this.visit(this.encode(first, 0, 0, 0, 0, sec, 0, 0), -1, null);
       return;
     }
+    let surelyCreates = false;
     for (let actor = 0; actor < this.actors.length; actor++) {
       for (const t of initial) {
-        if (evalTransition(this.model, t, this.facts(actor, -1, Exploration.bits(actor, blank))) === Tri.FALSE) continue;
+        const verdict = evalTransition(this.model, t, this.facts(actor, -1, Exploration.bits(actor, blank)));
+        if (verdict === Tri.FALSE) continue;
+        surelyCreates ||= progressOf(carriesRuntimeGate(t), verdict) === Tri.TRUE;
         this.firedTransitions.add(t.id);
         const next = this.fire(t, actor, blank);
         const move: Move = { kind: 'transition', actor: this.actors[actor].accountId, transitionId: t.id };
@@ -518,6 +532,7 @@ class Exploration {
         this.visit(this.encode(next.s, next.a, next.p, next.r, next.res, next.sec, next.sub, next.app), -1, move);
       }
     }
+    this.creationUnproven = this.codes.length > 0 && !surelyCreates;
     if (this.codes.length === 0) {
       this.report(
         {
@@ -557,6 +572,7 @@ class Exploration {
       if (to >= 0) {
         this.innerFrom.push(node);
         this.innerTo.push(to);
+        this.innerProgress.push(Tri.TRUE);
       }
     }
   }
@@ -586,10 +602,12 @@ class Exploration {
           const move: Move = { kind: 'transition', actor: this.actors[actor].accountId, transitionId: t.id };
           this.checkTransition(node, t, actor, d, next, move);
           const to = this.visit(code, node, move);
-          if (next.s !== d.s) this.exits[node] = Math.max(this.exits[node], verdict);
+          const progress = progressOf(this.gated[ti], verdict);
+          if (next.s !== d.s) this.exits[node] = Math.max(this.exits[node], progress);
           else if (to >= 0 && to !== node) {
             this.innerFrom.push(node);
             this.innerTo.push(to);
+            this.innerProgress.push(progress);
           }
         }
       }
@@ -631,7 +649,8 @@ class Exploration {
         const node = stack.pop()!;
         for (let e = head[node]; e >= 0; e = next[e]) {
           const from = this.innerFrom[e];
-          if (!ok[from]) {
+          // A chain proves no more than its weakest step.
+          if (!ok[from] && this.innerProgress[e] >= atLeast) {
             ok[from] = 1;
             stack.push(from);
           }
@@ -663,6 +682,22 @@ class Exploration {
       );
     }
   }
+}
+
+function runtimeGateNote(model: GovernanceModel): string | null {
+  const gated = model.transitions.filter(carriesRuntimeGate);
+  if (gated.length === 0) return null;
+  const names = (list: WorkflowTransitionSpec[]) => list.map((t) => `"${t.name}"`).join(', ');
+  const parts = [
+    `The Invariant gate is on ${names(gated)}. When looking for violations it is assumed to let everything through; when checking that every status has a way out it is never relied on.`,
+  ];
+  const disabled = gated.filter((t) => (t.validators ?? []).some((v) => v.kind === 'rule' && v.ruleKey === 'invariant:self-validator' && v.parameters.disabled === 'true'));
+  if (disabled.length) parts.push(`Jira reports it as disabled on ${names(disabled)}.`);
+  const creating = gated.filter((t) => t.type === 'initial');
+  if (creating.length) {
+    parts.push(`It does not support a create transition: in enforce-closed it blocks every issue creation through ${names(creating)}. Remove it from there.`);
+  }
+  return parts.join(' ');
 }
 
 function staticFindings(model: GovernanceModel): { violations: Violation[]; warnings: VerificationWarning[] } {
@@ -720,6 +755,8 @@ function staticFindings(model: GovernanceModel): { violations: Violation[]; warn
     }
   }
   for (const gap of model.inputGaps ?? []) warnings.push({ code: 'INPUT_GAP', message: gap.message });
+  const note = runtimeGateNote(model);
+  if (note) warnings.push({ code: 'RUNTIME_GATE', message: note });
   const workflows = [...new Set(model.projects.map((p) => p.workflowId))];
   if (workflows.length > 1) {
     warnings.push({
@@ -741,6 +778,7 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
   const found = new Map<string, Violation>(fixed.map((v) => [v.key, v]));
   const fired = new Set<string>();
   const undecidable = new Set<string>();
+  let creationUnproven = false;
   const reached = new Map<string, Set<string>>(model.projects.map((p) => [p.projectKey, new Set<string>()]));
   let explored = 0;
   let complete = true;
@@ -759,6 +797,7 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
       run.firedTransitions.forEach((id) => fired.add(id));
       for (const key of context.projectKeys) run.reachedStatuses.forEach((id) => reached.get(key)!.add(id));
       run.undecidableProgress.forEach((id) => undecidable.add(id));
+      creationUnproven ||= run.creationUnproven;
 
       for (const { finding, node, move } of run.findings.values()) {
         const path = node >= 0 ? run.pathTo(node) : { startNode: -1, moves: [] };
@@ -798,8 +837,13 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
   if (!complete) {
     warnings.push({ code: 'STATE_LIMIT', message: `Stopped after ${explored} product states; the result is partial and certifies nothing.` });
   }
+  const dependsOn = 'may depend on a rule that cannot be decided, or on the Invariant gate letting it through';
   for (const id of [...undecidable].sort()) {
-    warnings.push({ code: 'PROGRESS_UNDECIDABLE', message: `Leaving status ${id} may depend on a rule that cannot be decided, so absence of deadlock there is not proven.` });
+    const name = model.statuses.find((s) => s.id === id)!.name;
+    warnings.push({ code: 'PROGRESS_UNDECIDABLE', message: `Leaving status ${id}${name === id ? '' : ` ("${name}")`} ${dependsOn}, so absence of deadlock there is not proven.` });
+  }
+  if (creationUnproven) {
+    warnings.push({ code: 'PROGRESS_UNDECIDABLE', message: `Creating an issue ${dependsOn}, so it is not proven that issues can be created.` });
   }
   const approvals = model.transitions.filter((t) => t.transitionClass === 'approve');
   if (complete && approvals.length > 0 && !approvals.some((t) => fired.has(t.id))) {
@@ -822,7 +866,10 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
           digest: createHash('sha256')
             .update(canonicalJson({ model, checkedInvariants: CHECKED_INVARIANTS, quotientClassCount, exploredProductStates: explored }))
             .digest('hex'),
-          soundness: gaps.length > 0 || allRules(model).some((r) => isUndecidableRule(model, r)) ? 'modulo-opaque-rules' : 'exact',
+          soundness:
+            gaps.length > 0 || undecidable.size > 0 || creationUnproven || allRules(model).some((r) => isUndecidableRule(model, r))
+              ? 'modulo-opaque-rules'
+              : 'exact',
           checkedInvariants: CHECKED_INVARIANTS,
           quotientClassCount,
           exploredProductStates: explored,

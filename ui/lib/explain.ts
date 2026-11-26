@@ -1,4 +1,4 @@
-import { Tri, evalCondition, evalTransition, holdsPermission, securityConfigured, startsFrom, type Facts } from '../../src/engine/guardEval';
+import { GATE_CLAUSE_PREFIX, Tri, evalCondition, evalTransition, holdsPermission, securityConfigured, startsFrom, type Facts } from '../../src/engine/guardEval';
 import type { Violation } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
 import { replayPath } from './trace';
@@ -122,7 +122,7 @@ export function whyMissed(v: Violation, model: GovernanceModel): Explanation {
       const field = v.replay?.moves[write]?.kind === 'assign' ? 'assignee' : 'approver';
       return {
         headline: `Step ${write + 1} writes the ${field} field, and step ${steps.length} turns that value into authority`,
-        body: `A permission matrix lists edit rights and approval rights separately, and both look reasonable. Only following the run shows the composition: editing in "${steps[write].fromStatus}" is allowed (${steps[write].enablingClause}), and "${last?.actionLabel}" then accepts ${who} because they are ${last?.enablingClause.split('; ').at(-1)}.${
+        body: `A permission matrix lists edit rights and approval rights separately, and both look reasonable. Only following the run shows the composition: editing in "${steps[write].fromStatus}" is allowed (${steps[write].enablingClause}), and "${last?.actionLabel}" then accepts ${who} because they are ${last?.enablingClause.split('; ').filter((c) => !c.startsWith(GATE_CLAUSE_PREFIX)).at(-1)}.${
           v.teammateCanAct ? ' A different colleague could have approved, so the control looks satisfiable on paper.' : ''
         }`,
         gates: null,

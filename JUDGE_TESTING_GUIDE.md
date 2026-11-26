@@ -58,7 +58,7 @@ Every verdict comes from the same engine the screen uses. The **Certificate and 
 #### Trying the runtime validator safely
 
 1. After the scan, set the project to **Audit-open** on **Certificate and controls**.
-2. In the workflow editor, add the validator **Invariant Formal Compliance Gate** to an approval transition.
+2. In the workflow editor, add the validator **Invariant Formal Compliance Gate** to an approval transition. Do not add it to **Create**: it does not support that step, and enforce-closed would block all issue creation.
 3. Make the transition. Audit-open never blocks; it logs what it would have blocked. Only the app's owner can read those logs (`forge logs`), so use the issue panel to see the same decision.
 4. Switch to **Enforce-closed** and retry as the person who submitted the issue. The transition is refused with the reason.
 
@@ -69,6 +69,7 @@ Every verdict comes from the same engine the screen uses. The **Certificate and 
 | You see | It means |
 |---|---|
 | `PROOF WITHHELD — INPUT GAPS` | Part of the configuration could not be read. The diagnostics say which part. No certificate is issued. |
+| `SAFETY PROVEN — EXIT NOT GUARANTEED` | No violation was found, but some status, or issue creation, depends on a rule that cannot be decided or on the Invariant validator allowing it. The diagnostics name it. |
 | `PROOF WITHHELD — SEARCH INCOMPLETE` | The workflow is too dense to check in the time Forge allows. Nothing is certified. |
 | A project listed as excluded | It uses a different workflow, permission scheme or security level. Scan it separately. |
 | Confluence pages shown as unverified | The app is not installed on Confluence, or you cannot read those pages. |

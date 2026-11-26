@@ -7,7 +7,7 @@ import type {
   PrincipalUser,
   WorkflowTransitionSpec,
 } from '../types/governance';
-import { canonicalJson, holderKey, parameterList } from './ast';
+import { canonicalJson, forEachRule, holderKey, parameterList } from './ast';
 
 /** Kleene truth value. UNKNOWN marks rules the model cannot decide (scripts, unmodeled fields). */
 export const Tri = { FALSE: 0, UNKNOWN: 1, TRUE: 2 } as const;
@@ -193,10 +193,30 @@ function evalRule(model: GovernanceModel, rule: ConditionRule, f: Facts, via?: D
     }
     case 'system:value-field-condition':
       return evalFieldRule(rule, f);
+    // The gate blocks what this model itself proves wrong, so it cannot also be an input to that proof:
+    // for violations it lets everything through. It is never relied on for progress; see progressOf.
+    case 'invariant:self-validator':
+      return Tri.TRUE;
     case 'opaque:custom':
       return Tri.UNKNOWN;
   }
 }
+
+export function carriesRuntimeGate(t: WorkflowTransitionSpec): boolean {
+  let carries = false;
+  for (const node of [t.conditions, ...(t.validators ?? [])]) {
+    forEachRule(node, (rule) => {
+      carries ||= rule.ruleKey === 'invariant:self-validator';
+    });
+  }
+  return carries;
+}
+
+/**
+ * How much a transition that is enabled with `verdict` proves about getting somewhere. At run time the
+ * gate may refuse it, for a missing model, an unknown actor or somebody's own submission.
+ */
+export const progressOf = (gated: boolean, verdict: Tri): Tri => (gated ? (Math.min(verdict, Tri.UNKNOWN) as Tri) : verdict);
 
 /** Whether a rule can ever evaluate to UNKNOWN; drives warnings and proof scope. */
 export function isUndecidableRule(model: GovernanceModel, rule: ConditionRule): boolean {
@@ -342,6 +362,8 @@ export function describeHolder(h: PermissionHolderSpec): string {
   }
 }
 
+export const GATE_CLAUSE_PREFIX = 'carries Invariant Formal Compliance Gate';
+
 export function describeRule(rule: ConditionRule): string {
   const p = rule.parameters;
   switch (rule.ruleKey) {
@@ -361,6 +383,8 @@ export function describeRule(rule: ConditionRule): string {
       return `holds ${p.permissionKey}`;
     case 'system:value-field-condition':
       return `${p.field} ${p.comparator ?? '='} ${p.value}`;
+    case 'invariant:self-validator':
+      return `${GATE_CLAUSE_PREFIX} (${p.disabled === 'true' ? 'reported disabled by Jira' : 'enforced at runtime'})`;
     case 'opaque:custom':
       return `opaque rule ${p.name ?? '(unnamed)'} (not decidable)`;
   }

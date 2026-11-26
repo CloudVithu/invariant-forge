@@ -188,8 +188,47 @@ function compileGroup(raw: RawConditionGroup, parent: RawConditionGroup | null, 
   return node;
 }
 
+export const APP_ID = 'cb47c25c-5876-42a2-a8a4-a34347f3e9c2';
+export const VALIDATOR_MODULE_KEY = 'invariant-transition-validator';
+/** Parameters that say which app and module a rule belongs to. A Forge rule uses `key`. */
+const IDENTITY_PARAMETERS = ['key', 'extensionKey', 'extensionId', 'moduleKey', 'appKey', 'appId', 'validatorKey'];
+/** Written by whoever configured the rule, so they identify nothing. */
+const FREE_TEXT_PARAMETERS = new Set(['config', 'tag']);
+const OWN_APP = new RegExp(`(?<![0-9a-f-])${APP_ID}(?![0-9a-f-])`, 'i');
+const OWN_MODULE = new RegExp(`(^|[/:])${VALIDATOR_MODULE_KEY}($|[/?#])`);
+const NAMED_APP = /ecosystem::(?:extension|app)\/([^/\s"']+)/gi;
+
+/**
+ * Whether a rule is this app's validator. A module key is unique only within one app, so whenever a
+ * rule names an app, that app decides, and no other text can overrule it.
+ */
+function isOwnValidator(rule: RawRule): boolean {
+  if (/^(system|connect):/.test(rule.ruleKey)) return false;
+  const parameters = rule.parameters ?? {};
+  if ([parameters.appKey, parameters.appId].some((app) => app && !OWN_APP.test(app))) return false;
+  const identity = IDENTITY_PARAMETERS.flatMap((name) => parameters[name] || []);
+  const searched = [
+    rule.ruleKey,
+    // Only a shape with no identifier at all is searched more widely.
+    ...(identity.length ? identity : Object.entries(parameters).flatMap(([name, value]) => (FREE_TEXT_PARAMETERS.has(name) ? [] : [String(value)]))),
+  ];
+  const apps = searched.flatMap((text) => [...text.matchAll(NAMED_APP)].map((m) => m[1].toLowerCase()));
+  if (apps.length > 0) return apps.every((app) => app === APP_ID);
+  return searched.some((text) => OWN_APP.test(text) || OWN_MODULE.test(text));
+}
+
+/** The rule key plus whatever identifies the app behind it, so that a scan shows what Jira really sent. */
+function identified(rule: RawRule): string {
+  const parts = IDENTITY_PARAMETERS.flatMap((name) => {
+    const value = rule.parameters?.[name];
+    return value ? [`${name}=${String(value).replace(/[^A-Za-z0-9_.:/-]/g, '').slice(0, 200)}`] : [];
+  });
+  return parts.length ? `${rule.ruleKey} [${parts.join(', ')}]`.slice(0, 300) : rule.ruleKey;
+}
+
 function compileValidator(rule: RawRule): ConditionNode {
   const p = rule.parameters ?? {};
+  if (isOwnValidator(rule)) return leaf('invariant:self-validator', p.disabled === 'true' ? { disabled: 'true' } : {});
   if (rule.ruleKey === 'system:check-permission-validator') return leaf('system:check-permission-validator', { permissionKey: p.permissionKey ?? '' });
   if (rule.ruleKey === 'system:validate-field-value') {
     const fields = csv(p.fieldsRequired);
@@ -198,7 +237,7 @@ function compileValidator(rule: RawRule): ConditionNode {
     }
     return opaque(`${rule.ruleKey}:${p.ruleType ?? 'unknown'}`);
   }
-  return opaque(rule.ruleKey);
+  return opaque(identified(rule));
 }
 
 function compilePostFunctions(t: RawTransition, gaps: InputGap[], fieldGaps: CompiledWorkflow['fieldGaps']): PostFunctionAction[] {

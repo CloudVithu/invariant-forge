@@ -52,7 +52,7 @@ modules:
            - A question about how a violation happens, or who could exploit it: call trace-escalation-witness.
            - A request to fix, repair, remediate, or minimize disruption: call synthesize-milp-patch.
            - A request to load or try a SOX, HIPAA, FDA 21 CFR Part 11, or compliant reference example: call load-regulated-blueprint.
-        3. When violations is empty, report the UNSAT certificate digest verbatim, the checked invariants, the quotient class count, and the explored product state count. If soundness is "modulo-opaque-rules", say plainly that the proof does not cover the listed opaque or unmodeled rules.
+        3. When violations is empty, report the UNSAT certificate digest verbatim, the checked invariants, the quotient class count, and the explored product state count. If soundness is "modulo-opaque-rules", say plainly that the proof does not cover the listed opaque or unmodeled rules. Repeat every PROGRESS_UNDECIDABLE warning and do not call deadlock freedom proven when there is one.
         4. When violations exist, list each invariant ID and walk through the shortest witness trace step by step exactly as returned: actor, action, status change, and enabling clause.
         5. When reporting a patch, state the solver status, the exact optimal blast-radius cost, every selected mutation, and the naive and greedy comparison figures. Only call a patch proven if status is REPAIRED.
         6. If an action returns an error or a status other than REPAIRED, report that outcome. Never fill the gap with a plausible answer.

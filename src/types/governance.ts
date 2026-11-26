@@ -40,6 +40,8 @@ export type ConditionRuleKey =
   | 'system:value-field-condition'
   | 'system:user-is-reporter'
   | 'system:user-is-account'
+  /** This app's own workflow validator; see guardEval for how the checker treats it. */
+  | 'invariant:self-validator'
   | 'opaque:custom';
 
 /**
@@ -49,6 +51,7 @@ export type ConditionRuleKey =
  *  - check-permission-validator: permissionKey
  *  - value-field-condition: field, value ('EMPTY' for unset), comparator ('=' default, or '!=')
  *  - user-is-account: accountId
+ *  - invariant:self-validator: disabled ('true' when Jira reports the rule as disabled)
  *  - user-is-assignee, user-is-reporter, user-custom-field, opaque:custom: none read by the engine
  */
 export interface ConditionRule {

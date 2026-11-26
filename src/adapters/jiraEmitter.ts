@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ConditionNode, ConditionRule, GovernanceModel, PostFunctionAction, WorkflowTransitionSpec } from '../types/governance';
 import { parameterList } from '../engine/ast';
-import { NOBODY_GROUP, type RawConditionGroup, type RawRule, type RawTransition, type RawWorkflowStatus } from './jiraCompiler';
+import { APP_ID, NOBODY_GROUP, VALIDATOR_MODULE_KEY, type RawConditionGroup, type RawRule, type RawTransition, type RawWorkflowStatus } from './jiraCompiler';
 
 /** The reverse translation: governance AST to a Workflows v2 payload. */
 
@@ -85,6 +85,10 @@ export function emitWorkflow(model: GovernanceModel, resolved: Resolved, statusP
   };
 
   const validator = (node: ConditionNode, where: string): RawRule => {
+    if (node.kind === 'rule' && node.ruleKey === 'invariant:self-validator') {
+      missing.add(`${where}: the Invariant validator has to be attached again, because its environment id is not in the model`);
+      return { ruleKey: 'forge:expression-validator', parameters: { key: `ari:cloud:ecosystem::extension/${APP_ID}/<environment-id>/static/${VALIDATOR_MODULE_KEY}` } };
+    }
     if (node.kind === 'rule' && node.ruleKey === 'system:check-permission-validator') {
       return { ruleKey: 'system:check-permission-validator', parameters: { permissionKey: node.parameters.permissionKey } };
     }

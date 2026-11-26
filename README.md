@@ -103,7 +103,9 @@ state = (status, assignee, approver, reporter, resolution set, security active,
          submitted(u), approved(u))
 ```
 
-Guards take **Kleene** values in {false, unknown, true}, where *all* is min and *any* is max. An unknown rule counts as possibly true when searching for violations and as not true when proving that somebody can always leave a status. Safety is over-approximated, and progress is never assumed.
+Guards take **Kleene** values in {false, unknown, true}, where *all* is min and *any* is max. An unknown rule counts as possibly true when searching for violations and as not true when proving that somebody can always leave a status. Safety is over-approximated, and progress is never assumed. A chain of steps inside a status proves no more than its weakest step.
+
+**The app's own validator** is read asymmetrically. The runtime gate blocks what this model proves wrong, so it cannot also be an input to that proof: when searching for violations it lets everything through, and findings behind it stay definite. At run time it can still refuse (no saved model, unknown actor, or your own submission), so it never counts as a guaranteed way out. A status whose only exits carry it makes the certificate `modulo-opaque-rules`; one with an ungated exit, such as *Reject*, stays `exact`. Another app's validator remains unknown.
 
 | Invariant | Property |
 |---|---|
@@ -170,6 +172,8 @@ The tests include randomized comparison of the quotient against brute force, del
 - **Third-party and some native rules cannot be decided,** including Jira's own separation-of-duties rule. They are treated as unknown, and the certificate says `modulo-opaque-rules`.
 - **Very dense workflows may not finish** within Forge's time limit. The result then says so and certifies nothing.
 - **Validator identity.** Atlassian does not document whether validators learn who is acting. Start in audit-open mode.
+- **Recognizing the validator** relies on the rule format in Atlassian's Workflows v2 documentation. It has not been checked against a live scan.
+- **Do not put the validator on the Create transition.** In enforce-closed it blocks every issue creation.
 - A certificate is evidence for a control, not a certification of compliance.
 
 ## More

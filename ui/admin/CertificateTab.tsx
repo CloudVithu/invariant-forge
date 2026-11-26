@@ -5,7 +5,7 @@ import { call, errorText } from '../lib/api';
 import { certificateDocument, certificateScope, EGRESS_STATEMENT, FRAMEWORK_MAP, INVARIANTS } from '../lib/certificate';
 import type { DeletedData, ProjectEnforcement, PurgeResult, ScanReport, SeedResult, ValidatorMode, WorkingMeta } from '../lib/contract';
 import { purgeConsequence } from '../lib/privacy';
-import { masterVerdict } from '../lib/verdict';
+import { masterVerdict, progressUnproven } from '../lib/verdict';
 import { Banner, Choice, CopyButton, Icon, Json, Pill, Working } from '../shared/components';
 
 const SCOPE = {
@@ -40,7 +40,7 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
             </Pill>
             {certificate.soundness === 'exact'
               ? `Every rule and setting in the model was decided.${model.framework === 'CUSTOM_LIVE' ? ' What was inferred while reading the site is listed below.' : ''}`
-              : 'The proof does not cover the rules listed in the diagnostics below.'}
+              : 'Part of this proof is conditional. The diagnostics below say what it does not cover.'}
           </p>
           <p>{SCOPE[certificateScope(origin)]}</p>
         </>
@@ -61,6 +61,8 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
           <tbody>
             {INVARIANTS.map((i) => {
               const n = failing.get(i.id)!;
+              // Deadlock freedom is the one property a certificate can be issued without establishing.
+              const unproven = n === 0 && i.id === 'INV-DLK-03' && certificate !== null && progressUnproven(verification);
               return (
                 <tr key={i.id}>
                   <th scope="row">
@@ -75,8 +77,8 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
                     ))}
                   </td>
                   <td>
-                    <Pill tone={n ? 'violated' : certificate ? 'proven' : verification.violations.length && verification.complete ? 'neutral' : 'withheld'} icon>
-                      {n ? `${n} found` : certificate ? 'Proven' : verification.complete ? 'None found' : 'Not finished'}
+                    <Pill tone={n ? 'violated' : unproven ? 'withheld' : certificate ? 'proven' : verification.violations.length && verification.complete ? 'neutral' : 'withheld'} icon>
+                      {n ? `${n} found` : unproven ? 'Not proven' : certificate ? 'Proven' : verification.complete ? 'None found' : 'Not finished'}
                     </Pill>
                   </td>
                 </tr>
@@ -386,7 +388,7 @@ export function CertificateTab({
             ))}
             {warnings.map((w) => (
               <li key={`${w.code}${w.message}`}>
-                <Pill tone="withheld">{w.code}</Pill>
+                <Pill tone={w.code === 'RUNTIME_GATE' ? 'neutral' : 'withheld'}>{w.code}</Pill>
                 <span>{w.message}</span>
               </li>
             ))}

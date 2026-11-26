@@ -17,6 +17,9 @@ export interface MasterVerdict {
   conditional: number;
 }
 
+/** True when the checker could not show that every status, or issue creation, can always go ahead. */
+export const progressUnproven = (result: VerificationResult): boolean => result.warnings.some((w) => w.code === 'PROGRESS_UNDECIDABLE');
+
 export function masterVerdict(model: GovernanceModel, result: VerificationResult): MasterVerdict {
   const { violations, certificate } = result;
   if (violations.length > 0) {
@@ -31,6 +34,16 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
       digest: null,
       soundness: null,
       conditional,
+    };
+  }
+  if (certificate && progressUnproven(result)) {
+    return {
+      tone: 'withheld',
+      headline: 'SAFETY PROVEN — EXIT NOT GUARANTEED',
+      detail: 'No violation found. That work can always move on is not proven: see the diagnostics.',
+      digest: certificate.digest,
+      soundness: certificate.soundness,
+      conditional: 0,
     };
   }
   if (certificate) {

@@ -3,6 +3,7 @@ import type { VerificationResult, Violation } from '../../src/engine/modelChecke
 import type { GovernanceModel } from '../../src/types/governance';
 import { gatePatterns, whyMissed, type ExitGates } from '../lib/explain';
 import { plural } from '../lib/format';
+import { progressUnproven } from '../lib/verdict';
 import { followsOneActor, parseStateSummary, registerTimeline, type RegisterKey } from '../lib/stateSummary';
 import { Banner, Icon, Pill } from '../shared/components';
 import { Canvas, Legend } from './Canvas';
@@ -241,7 +242,7 @@ export function Animator({ model, verification, onShowCertificate, onLoadBluepri
               </li>
             ))}
           </ul>
-        ) : verification.certificate ? (
+        ) : verification.certificate && !progressUnproven(verification) ? (
           <div className="all-proven">
             <Icon name="shield" size={28} />
             <p className="all-proven-title">All 5 Invariant Families Mathematically Proven (UNSAT)</p>
@@ -259,7 +260,11 @@ export function Animator({ model, verification, onShowCertificate, onLoadBluepri
             </div>
           </div>
         ) : (
-          <Banner tone="withheld">No violation was found, but this model is not certified. See the diagnostics on the certificate tab.</Banner>
+          <Banner tone="withheld">
+            {verification.certificate
+              ? 'No violation was found, but it is not proven that work can always move on. See the diagnostics on the certificate tab.'
+              : 'No violation was found, but this model is not certified. See the diagnostics on the certificate tab.'}
+          </Banner>
         )}
       </aside>
       <div className="stage">

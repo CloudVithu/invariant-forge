@@ -127,7 +127,7 @@ function Player({ violation, model, step, setStep, playing, setPlaying }: { viol
             </h3>
             <p className="step-action">{current.actionLabel}</p>
             {current.fromStatus !== '' && (
-              <p className="step-move">{current.fromStatus === current.toStatus ? `Stays in ${current.toStatus}` : `${current.fromStatus} → ${current.toStatus}`}</p>
+              <p className="step-move">{current.fromStatus === current.toStatus ? `Stays in ${current.toStatus}` : `From ${current.fromStatus} to ${current.toStatus}`}</p>
             )}
             <p className="step-clause">
               <span>Allowed by</span> {current.enablingClause}
@@ -148,7 +148,7 @@ function Player({ violation, model, step, setStep, playing, setPlaying }: { viol
                     </div>
                   ))}
                 </dl>
-                {candidate && <p className="hint">“self”, submitted and approved follow {candidate}.</p>}
+                {candidate && <p className="hint">{'"self", submitted and approved follow '}{candidate}.</p>}
               </>
             ) : summary?.kind === 'page' ? (
               <dl>

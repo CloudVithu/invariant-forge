@@ -241,7 +241,7 @@ describe('layoutWorkflow', () => {
     expect(wrapLabel('Create', 13)).toEqual(['Create']);
     expect(wrapLabel('Supercalifragilistic', 10).every((l) => l.length <= 10)).toBe(true);
     expect(wrapLabel('a b c d e f g h i j k l m n o p', 3, 2)).toHaveLength(2);
-    expect(wrapLabel('a b c d e f g h i j k l m n o p', 3, 2)[1]).toMatch(/…$/);
+    expect(wrapLabel('a b c d e f g h i j k l m n o p', 3, 2)[1]).toMatch(/\.\.\.$/);
   });
 });
 
@@ -253,12 +253,12 @@ describe('masterVerdict', () => {
     expect(masterVerdict(loadBlueprint('sox'), one)).toMatchObject({ tone: 'violated', headline: 'VIOLATIONS POSSIBLE (1 Counterexample)', conditional: 1 });
   });
   it('reports a proof only when there is a certificate', () => {
-    expect(masterVerdict(loadBlueprint('clean'), verified.clean)).toMatchObject({ tone: 'proven', headline: 'PROVEN COMPLIANT — SHA-256 UNSAT', soundness: 'exact', digest: verified.clean.certificate!.digest });
+    expect(masterVerdict(loadBlueprint('clean'), verified.clean)).toMatchObject({ tone: 'proven', headline: 'PROVEN COMPLIANT: SHA-256 UNSAT', soundness: 'exact', digest: verified.clean.certificate!.digest });
   });
   it('withholds a proof for blocking gaps and for an unfinished search', () => {
     const noCert = { ...verified.clean, certificate: null };
-    expect(masterVerdict({ ...loadBlueprint('clean'), inputGaps: [gap(true)] }, noCert)).toMatchObject({ tone: 'withheld', headline: 'PROOF WITHHELD — INPUT GAPS' });
-    expect(masterVerdict(loadBlueprint('clean'), { ...noCert, complete: false })).toMatchObject({ tone: 'withheld', headline: 'PROOF WITHHELD — SEARCH INCOMPLETE' });
+    expect(masterVerdict({ ...loadBlueprint('clean'), inputGaps: [gap(true)] }, noCert)).toMatchObject({ tone: 'withheld', headline: 'PROOF WITHHELD: INPUT GAPS' });
+    expect(masterVerdict(loadBlueprint('clean'), { ...noCert, complete: false })).toMatchObject({ tone: 'withheld', headline: 'PROOF WITHHELD: SEARCH INCOMPLETE' });
     expect(masterVerdict(loadBlueprint('clean'), noCert).tone).toBe('withheld');
   });
 });
@@ -324,16 +324,16 @@ describe('whyMissed', () => {
   it('explains a deadlock with the real counts', () => {
     const s = text('sox', violation('sox', 'INV-DLK-03'));
     expect(s).toContain('Syntactic out-degree = 1 (passes WL008 dead-end lint)');
-    expect(s).toContain('Status Override ∩ Transition Guard ∩ Permission Scheme = ∅');
+    expect(s).toContain('no user passes the Status Override, Transition Guard and Permission Scheme together');
     expect(s).toContain('0/12 users can exit');
   });
   it('does not claim an empty intersection or a passing lint when that is not the cause', () => {
     const v = violation('sox', 'INV-DLK-03');
-    expect(text('sox', { ...v, outDegree: 0, missedBySyntacticLinter: false })).not.toMatch(/passes WL008|∅/);
+    expect(text('sox', { ...v, outDegree: 0, missedBySyntacticLinter: false })).not.toMatch(/passes WL008|no user passes/);
     const m = loadBlueprint('sox');
     m.statuses.find((s) => s.id === 'hold')!.transitionAllowedGroupsOverride = undefined;
     const w = whyMissed(v, m);
-    expect(`${w.headline} ${w.body}`).not.toContain('∅');
+    expect(`${w.headline} ${w.body}`).not.toContain('Status Override');
   });
   it('names the field write for a composed attack, and group overlap for a direct one', () => {
     expect(text('sox', violation('sox', 'INV-SOD-01'))).toMatch(/Step 2/);
@@ -404,7 +404,7 @@ describe('format', () => {
     expect(parseList('12, 34 12')).toEqual(['12', '34']);
   });
   it('shortens a digest without hiding that it is shortened', () => {
-    expect(shortDigest('0123456789abcdef'.repeat(4))).toBe('01234567…89abcdef');
+    expect(shortDigest('0123456789abcdef'.repeat(4))).toBe('01234567...89abcdef');
   });
 });
 
@@ -494,6 +494,26 @@ describe('theme', () => {
   });
   it('asks the host for its theme in both entry points', () => {
     for (const app of ['admin', 'panel']) expect(readFileSync(path.resolve(import.meta.dirname, '..', 'ui', app, 'main.tsx'), 'utf8')).toMatch(/followHostTheme\(\)/);
+  });
+});
+
+describe('plain characters', () => {
+  const repo = path.resolve(import.meta.dirname, '..');
+  const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  /** Comments never reach a screen. */
+  const shown = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  /** Anything outside printable ASCII, including characters written as escapes or HTML entities. */
+  const odd = (text: string) => [...shown(text).matchAll(/[^\x09\x0a\x0d\x20-\x7e]|\\u[0-9a-fA-F{]|&(?:#\d+|#x[0-9a-f]+|mdash|ndash|hellip|rarr|sect|[lr][sd]quo);/g)].map((m) => m[0]);
+
+  it('would notice the characters it exists to keep out', () => {
+    for (const sample of ['a \u2014 b', 'x \u2192 y', '\u2200u', '\u00a7 11', 'wait\u2026', '\u201cself\u201d']) expect(odd(sample), sample).not.toEqual([]);
+    expect(odd("const a = '\\u2014'; <p>&mdash;</p>")).toHaveLength(2);
+    expect(odd('plain text -> (a) 1/2 ...')).toEqual([]);
+  });
+  it('are the only ones in anything the app can show', () => {
+    const files = [...walk(path.join(repo, 'src')), ...walk(path.join(repo, 'ui')), path.join(repo, 'manifest.yml')];
+    expect(files.length).toBeGreaterThan(45);
+    expect(files.flatMap((f) => odd(readFileSync(f, 'utf8')).map((c) => `${path.relative(repo, f)}: ${c}`))).toEqual([]);
   });
 });
 

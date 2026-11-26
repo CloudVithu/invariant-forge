@@ -10,21 +10,21 @@ export interface InvariantInfo {
 }
 
 export const INVARIANTS: InvariantInfo[] = [
-  { id: 'INV-SOD-01', name: 'Segregation of duties', formulas: ['∀u. AG ¬(submitted(u) ∧ approved(u))'] },
-  { id: 'INV-ESC-02', name: 'No contractor escalation', formulas: ['∀u ∈ Contractors. AG ¬(executes(u, approve) ∨ executes(u, deploy))'] },
-  { id: 'INV-DLK-03', name: 'Deadlock freedom', formulas: ['∀s ∉ DONE. AG (at(s) → EF ¬at(s))', '∃u. enabled(u, create)'] },
+  { id: 'INV-SOD-01', name: 'Segregation of duties', formulas: ['for all users u: AG not (submitted(u) and approved(u))'] },
+  { id: 'INV-ESC-02', name: 'No contractor escalation', formulas: ['for all contractors u: AG not (executes(u, approve) or executes(u, deploy))'] },
+  { id: 'INV-DLK-03', name: 'Deadlock freedom', formulas: ['for all statuses s outside DONE: AG (at(s) implies EF not at(s))', 'for at least one user u: enabled(u, create)'] },
   {
     id: 'INV-PHI-04',
     name: 'Confidentiality',
-    formulas: ['∀u ∉ Cleared. AG (confidential → ¬views(u))', 'AG (confidential → AX confidential)', '∀p ∈ LinkedPages. viewers(p) ⊆ Cleared'],
+    formulas: ['for all uncleared users u: AG (confidential implies not views(u))', 'AG (confidential implies AX confidential)', 'for all linked pages p: every viewer of p is cleared'],
   },
-  { id: 'INV-INT-05', name: 'Resolution integrity', formulas: ['AG (status ∈ DONE ↔ resolution set)'] },
+  { id: 'INV-INT-05', name: 'Resolution integrity', formulas: ['AG (status is DONE if and only if resolution is set)'] },
 ];
 
 export const FRAMEWORK_MAP: Array<{ framework: string; control: string; invariants: InvariantId[] }> = [
   { framework: 'SOX 404 ITGC', control: 'Change management: segregation of duties', invariants: ['INV-SOD-01', 'INV-ESC-02', 'INV-INT-05'] },
-  { framework: 'HIPAA §164.312(a)(1)', control: 'Access control to ePHI', invariants: ['INV-PHI-04', 'INV-ESC-02'] },
-  { framework: 'FDA 21 CFR Part 11 §11.10', control: 'Operational sequencing (f) and authority checks (g)', invariants: ['INV-SOD-01', 'INV-DLK-03', 'INV-INT-05'] },
+  { framework: 'HIPAA section 164.312(a)(1)', control: 'Access control to ePHI', invariants: ['INV-PHI-04', 'INV-ESC-02'] },
+  { framework: 'FDA 21 CFR Part 11, section 11.10', control: 'Operational sequencing (f) and authority checks (g)', invariants: ['INV-SOD-01', 'INV-DLK-03', 'INV-INT-05'] },
   { framework: 'ISO 27001 A.9', control: 'Access control (2013 numbering)', invariants: ['INV-ESC-02', 'INV-PHI-04'] },
 ];
 

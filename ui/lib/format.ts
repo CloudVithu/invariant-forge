@@ -1,4 +1,4 @@
-export const shortDigest = (digest: string): string => `${digest.slice(0, 8)}…${digest.slice(-8)}`;
+export const shortDigest = (digest: string): string => `${digest.slice(0, 8)}...${digest.slice(-8)}`;
 
 /** Splits a typed list on commas, semicolons and spaces. Undefined when nothing was typed. */
 export function parseList(text: string, letterCase: 'upper' | 'keep' = 'keep'): string[] | undefined {

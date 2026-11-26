@@ -100,7 +100,7 @@ export function wrapLabel(text: string, width: number, maxLines = 3): string[] {
   }
   if (lines.length <= maxLines) return lines;
   const kept = lines.slice(0, maxLines);
-  kept[maxLines - 1] = `${kept[maxLines - 1].slice(0, Math.max(1, width - 1))}…`;
+  kept[maxLines - 1] = `${kept[maxLines - 1].slice(0, Math.max(1, width - 3))}...`;
   return kept;
 }
 

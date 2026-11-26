@@ -120,7 +120,7 @@ const CELL: Record<PathState, { text: string; icon: 'check' | 'cross' | null }> 
   unavailable: { text: 'Never available', icon: null },
   unknown: { text: 'Not computed', icon: null },
 };
-const STRATEGY_NAME: Record<Strategy, string> = { naive: 'Naive revocation', greedy: 'Chvátal greedy', optimal: 'Invariant' };
+const STRATEGY_NAME: Record<Strategy, string> = { naive: 'Naive revocation', greedy: 'Chvatal greedy', optimal: 'Invariant' };
 
 function Matrix({ base, repair }: { base: GovernanceModel; repair: RepairResult }) {
   const [strategy, setStrategy] = useState<Strategy>('optimal');
@@ -360,7 +360,7 @@ export function RepairTab({
                     <StrategyCard title="Naive scheme revocation" note="Revoke the permissions that each finding uses." m={c.naive} max={max} unavailable={skipped}>
                       {!c.naive.repairs && c.naive.cost > 0 && <p className="strategy-note">Revoking permissions cannot open a deadlock or change a post function.</p>}
                     </StrategyCard>
-                    <StrategyCard title="Chvátal cost-ratio greedy" note="Pick the best cost ratio each time, with no guarantee." m={c.greedy} max={max} unavailable={skipped} />
+                    <StrategyCard title="Chvatal cost-ratio greedy" note="Pick the best cost ratio each time, with no guarantee." m={c.greedy} max={max} unavailable={skipped} />
                     <StrategyCard title="Invariant exact 0-1 MILP + CEGAR" note="Cheapest set over every available change, then re-proved." m={c.optimal} max={max} best>
                       <p className="strategy-note">
                         {!c.baselinesSkipped && c.naive.cost > c.optimal.cost && (

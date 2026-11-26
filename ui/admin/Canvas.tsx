@@ -8,7 +8,7 @@ const CATEGORY = { TODO: 'To do', INDETERMINATE: 'In progress', DONE: 'Done' } a
 const ACCENT: Record<string, string> = { approve: 'approve', deploy: 'deploy', reopen: 'reopen', hold: 'hold', unhold: 'hold' };
 const TRAVEL_MS = 750;
 
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 3)}...` : text);
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function StatusCard({ node, tone, reachable }: { node: GraphNode; tone: string; reachable: boolean }) {

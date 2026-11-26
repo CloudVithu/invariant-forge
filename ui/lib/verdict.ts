@@ -39,7 +39,7 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
   if (certificate && progressUnproven(result)) {
     return {
       tone: 'withheld',
-      headline: 'SAFETY PROVEN — EXIT NOT GUARANTEED',
+      headline: 'SAFETY PROVEN: EXIT NOT GUARANTEED',
       detail: 'No violation found. That work can always move on is not proven: see the diagnostics.',
       digest: certificate.digest,
       soundness: certificate.soundness,
@@ -49,7 +49,7 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
   if (certificate) {
     return {
       tone: 'proven',
-      headline: 'PROVEN COMPLIANT — SHA-256 UNSAT',
+      headline: 'PROVEN COMPLIANT: SHA-256 UNSAT',
       detail: 'No run of this configuration breaks any of the five invariants.',
       digest: certificate.digest,
       soundness: certificate.soundness,
@@ -59,7 +59,7 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
   const blocking = model.inputGaps?.filter((g) => g.blocksProof).length ?? 0;
   return {
     tone: 'withheld',
-    headline: blocking ? 'PROOF WITHHELD — INPUT GAPS' : 'PROOF WITHHELD — SEARCH INCOMPLETE',
+    headline: blocking ? 'PROOF WITHHELD: INPUT GAPS' : 'PROOF WITHHELD: SEARCH INCOMPLETE',
     detail: blocking
       ? `${plural(blocking, 'part')} of the configuration could not be read, and could hide a violation.`
       : 'No violation was found, but the search stopped early, so nothing is certified.',

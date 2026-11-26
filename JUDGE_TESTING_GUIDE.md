@@ -25,7 +25,7 @@ Open **Minimum repair**. The solver runs by itself.
 | Strategy | Cost | Required paths broken | Violations left |
 |---|---:|---:|---:|
 | Naive permission revocation | 54 | 3 | 3 |
-| Chvátal greedy | 6 | 0 | 0 |
+| Chvatal greedy | 6 | 0 | 0 |
 | Invariant exact 0-1 MILP + CEGAR | **4** | **0** | **0** |
 
 1. In the path matrix, switch between **Invariant** and **Naive revocation** to see which teams lose work.
@@ -68,9 +68,9 @@ Every verdict comes from the same engine the screen uses. The **Certificate and 
 
 | You see | It means |
 |---|---|
-| `PROOF WITHHELD — INPUT GAPS` | Part of the configuration could not be read. The diagnostics say which part. No certificate is issued. |
-| `SAFETY PROVEN — EXIT NOT GUARANTEED` | No violation was found, but some status, or issue creation, depends on a rule that cannot be decided or on the Invariant validator allowing it. The diagnostics name it. |
-| `PROOF WITHHELD — SEARCH INCOMPLETE` | The workflow is too dense to check in the time Forge allows. Nothing is certified. |
+| `PROOF WITHHELD: INPUT GAPS` | Part of the configuration could not be read. The diagnostics say which part. No certificate is issued. |
+| `SAFETY PROVEN: EXIT NOT GUARANTEED` | No violation was found, but some status, or issue creation, depends on a rule that cannot be decided or on the Invariant validator allowing it. The diagnostics name it. |
+| `PROOF WITHHELD: SEARCH INCOMPLETE` | The workflow is too dense to check in the time Forge allows. Nothing is certified. |
 | A project listed as excluded | It uses a different workflow, permission scheme or security level. Scan it separately. |
 | Confluence pages shown as unverified | The app is not installed on Confluence, or you cannot read those pages. |
 | **Apply workflow patch live** is disabled | It needs a live scan and the Administer Jira permission. |

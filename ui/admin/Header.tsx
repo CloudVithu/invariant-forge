@@ -90,7 +90,7 @@ export function SimulationBanner({ origin, busy, onReset }: { origin: WorkingMet
           <strong>Partly simulated: the workflow changes are live in Jira.</strong> The manual steps shown here are not in Jira yet.
         </>
       ) : (
-        <strong>Simulated Repair Preview — Live Jira Unchanged</strong>
+        <strong>Simulated Repair Preview: Live Jira Unchanged</strong>
       )}
     </Banner>
   );
@@ -119,7 +119,7 @@ export function ProofStrip({ model, verification }: { model: GovernanceModel; ve
         <div>
           <dt>Bisimulation quotient</dt>
           <dd>
-            <strong>{model.users.length.toLocaleString()}</strong> {model.users.length === 1 ? 'principal' : 'principals'} → <strong>{verification.quotientClassCount}</strong> canonical {verification.quotientClassCount === 1 ? 'archetype' : 'archetypes'}
+            <strong>{model.users.length.toLocaleString()}</strong> {model.users.length === 1 ? 'principal' : 'principals'} grouped into <strong>{verification.quotientClassCount}</strong> canonical {verification.quotientClassCount === 1 ? 'archetype' : 'archetypes'}
           </dd>
         </div>
         <div>

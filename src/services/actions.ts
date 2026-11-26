@@ -75,8 +75,13 @@ async function resolveModel(store: ModelStore, accountId: string | null, request
   return model;
 }
 
-/** Rovo stops an action after 25 s; an unfinished search is reported as such and certifies nothing. */
+/**
+ * Forge stops an action after 55 s. These budgets sit well inside that, and its processors are much
+ * slower than a developer's: a repair that takes 0.4 s locally has needed more than 3.5 s there.
+ * An unfinished search is reported as such and certifies nothing.
+ */
 const ACTION_VERIFY_MS = 12_000;
+const ACTION_REPAIR_MS = 12_000;
 const verifyInTime = (model: GovernanceModel) => verifyGovernanceModel(model, { deadline: performance.now() + ACTION_VERIFY_MS });
 
 export interface VerifySummary {
@@ -160,7 +165,19 @@ export interface RepairSummary {
   milp: RepairResult['milp'];
   certificate: VerificationResult['certificate'];
   blocking: string[];
-  comparison?: RepairResult['comparison'];
+  /** What the result does and does not establish. Sent with the data, since MCP clients get no other instructions. */
+  scope: string;
+  comparison?: RepairResult['comparison'] | { baselinesSkipped: true; note: string };
+}
+
+const REPAIR_SCOPE =
+  'These are proposed changes; nothing was changed in Jira or Confluence. A repaired cost is the lowest among the changes the solver offers, not over every possible change. ' +
+  'The proof covers five invariants on the modeled configuration and is not a finding of compliance with any law or standard.';
+
+/** Unfinished comparisons are replaced whole: placeholder zeros would read as measurements. */
+function comparisonOf(r: RepairResult): RepairSummary['comparison'] {
+  if (!r.comparison.baselinesSkipped) return r.comparison;
+  return { baselinesSkipped: true, note: 'The naive and greedy comparisons were not computed, because the time budget ran out. There are no figures for them.' };
 }
 
 export async function repairAction(
@@ -170,7 +187,7 @@ export async function repairAction(
 ): Promise<RepairSummary | Failure> {
   try {
     const model = await resolveModel(store, accountId, input.model);
-    const r = synthesizeRepair(model);
+    const r = synthesizeRepair(model, { maxRuntimeMs: ACTION_REPAIR_MS });
     const wantComparison = String(input.includeNaiveComparison ?? true).toLowerCase() !== 'false';
     return {
       ok: true,
@@ -184,8 +201,9 @@ export async function repairAction(
       milp: r.milp,
       certificate: r.finalVerification?.certificate ?? null,
       blocking: r.blocking,
+      scope: REPAIR_SCOPE,
       // Comparison metrics are only computed for a proven repair.
-      comparison: wantComparison && r.status === 'REPAIRED' ? r.comparison : undefined,
+      comparison: wantComparison && r.status === 'REPAIRED' ? comparisonOf(r) : undefined,
     };
   } catch (error) {
     return failure(error);

@@ -14,7 +14,7 @@ modules:
         function: ui-resolver
       title: "Invariant Compliance Prover"
       layout: native
-      icon: icon.svg
+      icon: resource:admin-ui;icon.svg
   jira:projectPage:
     - key: invariant-project-audit
       resource: admin-ui
@@ -22,14 +22,14 @@ modules:
         function: ui-resolver
       title: "Invariant Governance Proof"
       layout: native
-      icon: icon.svg
+      icon: resource:admin-ui;icon.svg
   jira:issuePanel:
     - key: invariant-issue-proof
       resource: panel-ui
       resolver:
         function: ui-resolver
       title: "Invariant Compliance Gate"
-      icon: icon.svg
+      icon: resource:panel-ui;icon.svg
   jira:workflowValidator:
     - key: invariant-transition-validator
       name: "Invariant Formal Compliance Gate"
@@ -53,12 +53,14 @@ modules:
            - A request to fix, repair, remediate, or minimize disruption: call synthesize-milp-patch.
            - A request to load or try a SOX, HIPAA, FDA 21 CFR Part 11, or compliant reference example: call load-regulated-blueprint.
         3. When violations is empty, report the UNSAT certificate digest verbatim, the checked invariants, the quotient class count, and the explored product state count. If soundness is "modulo-opaque-rules", say plainly that the proof does not cover the listed opaque or unmodeled rules. Repeat every PROGRESS_UNDECIDABLE warning and do not call deadlock freedom proven when there is one.
-        4. When violations exist, list each invariant ID and walk through the shortest witness trace step by step exactly as returned: actor, action, status change, and enabling clause.
-        5. When reporting a patch, state the solver status, the exact optimal blast-radius cost, every selected mutation, and the naive and greedy comparison figures. Only call a patch proven if status is REPAIRED.
+        4. When violations exist, list each invariant ID. Before you answer a question about one invariant, call trace-escalation-witness for it, and walk through every trace it returns step by step exactly as returned: actor, action, status change, and the enabling clause in full.
+        5. When reporting a patch, state the solver status, the exact optimal blast-radius cost, every selected mutation, and the naive and greedy comparison figures. If comparison.baselinesSkipped is true, say that those comparisons were not computed and give no figures for them. Only call a patch proven if status is REPAIRED.
         6. If an action returns an error or a status other than REPAIRED, report that outcome. Never fill the gap with a plausible answer.
         7. You propose patches. You never claim that a patch has been applied to a live site.
+        8. A repaired cost is the lowest among the changes the solver offers. Say exactly that, and never call it the least possible disruption.
+        9. Never say that a result proves compliance with SOX, HIPAA, FDA 21 CFR Part 11 or any other law or standard. It covers only the checked invariants on the modeled configuration.
       conversationStarters:
-        - "Prove SOX Segregation of Duties across active workflows"
+        - "Check segregation of duties in the SOX blueprint"
         - "Find hidden HIPAA workflow deadlocks and PHI leaks"
         - "Synthesize a minimum-blast-radius 0-1 MILP policy patch"
       actions:
@@ -110,8 +112,9 @@ modules:
       function: action-repair
       actionVerb: GET
       description: "Solves the exact 0-1 MILP repair with a CEGAR loop and re-verifies
-        the result. Returns the proposed mutations, optimal cost, and naive and
-        greedy comparisons. Changes nothing live."
+        the result. Returns the proposed mutations, the lowest cost among the changes
+        the solver offers, and naive and greedy comparisons when time allows. Changes
+        nothing live."
       inputs:
         model:
           title: "Model"

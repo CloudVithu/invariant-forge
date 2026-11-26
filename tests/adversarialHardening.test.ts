@@ -212,13 +212,13 @@ describe('service entry points under load', () => {
     const value = await work();
     return { value, ms: performance.now() - started };
   };
-  // Forge stops a function after 25 s. Without deadlines this model alone takes about 20 s to verify.
+  // Forge stops an action after 55 s. Each stays far inside that; without deadlines verification alone takes about 20 s.
   it('Rovo actions answer in time and claim no compliance from an unfinished search', async () => {
     const v = await clocked(() => verifyAction(memory(), 'u', {}));
     expect(v.ms).toBeLessThan(15_000);
     expect(v.value).toMatchObject({ ok: true, compliant: false });
     expect((await clocked(() => traceAction(memory(), 'u', {}))).ms).toBeLessThan(15_000);
-    expect((await clocked(() => repairAction(memory(), 'u', {}))).ms).toBeLessThan(8000);
+    expect((await clocked(() => repairAction(memory(), 'u', {}))).ms).toBeLessThan(12_000 + SLACK_MS);
   });
   it('the repair resolver spends its time solving, not re-verifying', async () => {
     const h = createUiHandlers({ store: memory(), api: () => mockSite() });

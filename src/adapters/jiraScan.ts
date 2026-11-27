@@ -16,6 +16,7 @@ import {
   PROJECT_LEAD_ROLE,
   compileWorkflow,
   mapHolder,
+  markUnread,
   type CompiledWorkflow,
   type NameLookup,
   type RawHolder,
@@ -70,6 +71,8 @@ const MAX_USERS = 2000;
 const DEFAULT_CONTRACTOR_PATTERN = /contractor|vendor|external|partner|outsourc|guest/i;
 export const SYNTHETIC_USER_ID = 'invariant:any-other-licensed-user';
 const MODELED: PermissionKey[] = ['BROWSE_PROJECTS', 'EDIT_ISSUES', 'TRANSITION_ISSUES', 'ASSIGN_ISSUES'];
+
+const asksToCreate = (r: ConditionRule) => r.ruleKey === 'system:check-permission-validator' && r.parameters.permissionKey === 'CREATE_ISSUES';
 
 interface ProjectRow {
   id: string;
@@ -301,6 +304,13 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
   // 4. Permission scheme.
   const scheme = required(await jira(api, route`/rest/api/3/permissionscheme/${primary.permissionSchemeId}?expand=all`), 'the permission scheme');
   const permissionGrants: GovernanceModel['permissionGrants'] = { BROWSE_PROJECTS: [], EDIT_ISSUES: [], TRANSITION_ISSUES: [], ASSIGN_ISSUES: [] };
+  const rules = referencedRules(compiled);
+  // Read only on demand: an unreadable holder of a permission nothing asks about must not block a proof.
+  const modeled = [...MODELED];
+  if (rules.some(asksToCreate)) {
+    permissionGrants.CREATE_ISSUES = [];
+    modeled.push('CREATE_ISSUES');
+  }
   const grants: LiveGrant[] = [];
   let openToAll = false;
   let needsProjectLead = false;
@@ -315,11 +325,11 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     if (!list.some((h) => holderKey(h) === holderKey(spec))) list.push(spec);
   };
   for (const grant of scheme.permissions ?? []) {
-    if (!MODELED.includes(grant.permission)) continue;
+    if (!modeled.includes(grant.permission)) continue;
     const key = grant.permission as PermissionKey;
     const spec = holderFrom(grant.holder, `Permission ${key}`);
     if (!spec) continue;
-    addUnique(permissionGrants[key], spec);
+    addUnique(permissionGrants[key]!, spec);
     grants.push({ scheme: key, holderKey: holderKey(spec), permissionId: String(grant.id) });
   }
 
@@ -372,7 +382,6 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
   }
 
   // 7. People.
-  const rules = referencedRules(compiled);
   const holders = [...Object.values(permissionGrants).flat(), ...confidentialSecurityHolders];
   const groupNames = new Set<string>();
   const roleNames = new Set<string>();
@@ -502,6 +511,11 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
   const customFields = new Set(
     [...holders.filter((h) => h.type === 'userCustomField').map((h) => h.parameter ?? ''), ...rawUserFields(workflow)].filter(Boolean),
   );
+  for (const write of compiled.userFieldWrites) {
+    if (!customFields.has(write.fieldId)) continue;
+    gaps.push({ code: 'UNMODELED_TRANSITION_ACTION', message: `Transition "${write.transition.name}" may change ${write.fieldId}, a user field that guards read, which is not modeled.`, blocksProof: false });
+    markUnread(write.transition, write.ruleKey);
+  }
   if (customFields.size > 1) {
     gap('MERGED_APPROVER_FIELDS', `User fields ${[...customFields].join(', ')} are modeled as one approver field, which over-approximates access.`, false);
   }

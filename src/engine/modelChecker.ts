@@ -684,6 +684,33 @@ class Exploration {
   }
 }
 
+/**
+ * Whether a finding relies on what an unread screen or post function left behind. A step's effects only
+ * reach what comes after it. 'sod' and 'escalation' are settled once the last step is allowed, so only
+ * earlier steps count; every other finding judges the state that the last step leaves.
+ */
+function restsOnUnreadStep(model: GovernanceModel, kind: ViolationGoal['kind'], moves: Move[]): boolean {
+  const relied = kind === 'sod' || kind === 'escalation' ? moves.slice(0, -1) : moves;
+  return relied.some((m) => m.kind === 'transition' && model.transitions.some((t) => t.id === m.transitionId && (t.unmodeledEffects?.length ?? 0) > 0));
+}
+
+/** What stands between these transitions and certain progress, naming the gate only where it is one. */
+function whyUnproven(model: GovernanceModel, transitions: WorkflowTransitionSpec[]): string {
+  const rule = 'a rule that cannot be decided';
+  const gate = 'the Invariant gate letting it through';
+  if (!transitions.some(carriesRuntimeGate)) return `may depend on ${rule}`;
+  const undecided = transitions.some((t) =>
+    [t.conditions, ...(t.validators ?? [])].some((node) => {
+      let found = false;
+      forEachRule(node, (r) => {
+        found ||= isUndecidableRule(model, r);
+      });
+      return found;
+    }),
+  );
+  return undecided ? `may depend on ${rule}, or on ${gate}` : `may depend on ${gate}`;
+}
+
 function runtimeGateNote(model: GovernanceModel): string | null {
   const gated = model.transitions.filter(carriesRuntimeGate);
   if (gated.length === 0) return null;
@@ -817,7 +844,7 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
           const start = path.startNode >= 0 ? run.startState(path.startNode) : initialIssueState(model);
           const built = buildWitness(model, q, candidate, context.projectKey, start, moves);
           violation.witness = built.steps;
-          violation.conditional = built.conditional;
+          violation.conditional = built.conditional || restsOnUnreadStep(model, finding.goal.kind, moves);
           violation.replay = { candidate: candidate.accountId, projectKey: context.projectKey, start, moves, derivations: built.derivations };
         }
         if (finding.goal.kind === 'deadlock') {
@@ -837,12 +864,13 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
   if (!complete) {
     warnings.push({ code: 'STATE_LIMIT', message: `Stopped after ${explored} product states; the result is partial and certifies nothing.` });
   }
-  const dependsOn = 'may depend on a rule that cannot be decided, or on the Invariant gate letting it through';
   for (const id of [...undecidable].sort()) {
     const name = model.statuses.find((s) => s.id === id)!.name;
+    const dependsOn = whyUnproven(model, model.transitions.filter((t) => t.type !== 'initial' && startsFrom(t, id)));
     warnings.push({ code: 'PROGRESS_UNDECIDABLE', message: `Leaving status ${id}${name === id ? '' : ` ("${name}")`} ${dependsOn}, so absence of deadlock there is not proven.` });
   }
   if (creationUnproven) {
+    const dependsOn = whyUnproven(model, model.transitions.filter((t) => t.type === 'initial'));
     warnings.push({ code: 'PROGRESS_UNDECIDABLE', message: `Creating an issue ${dependsOn}, so it is not proven that issues can be created.` });
   }
   const approvals = model.transitions.filter((t) => t.transitionClass === 'approve');

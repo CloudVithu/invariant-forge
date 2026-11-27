@@ -214,7 +214,7 @@ function proposals(model: GovernanceModel): Array<{ mutation: Mutation; label: s
   }
 
   for (const scheme of PERMISSIONS) {
-    for (const holder of model.permissionGrants[scheme]) {
+    for (const holder of model.permissionGrants[scheme] ?? []) {
       const dynamic = isDynamic(holder);
       // A scheme edit lands on every project that shares the scheme.
       add({ kind: 'removeSchemeHolder', scheme, holder }, `Revoke ${scheme} from ${describeHolder(holder)}`, dynamic ? 3 : 5 * projects, !dynamic);

@@ -111,6 +111,8 @@ export interface WorkflowTransitionSpec {
   /** All must pass. */
   validators?: ConditionNode[];
   postFunctions: PostFunctionAction[];
+  /** Rule keys of this step's screen and post functions that may change the issue in ways the model lacks. */
+  unmodeledEffects?: string[];
 }
 
 export interface RequiredAuthorizedPath {
@@ -142,14 +144,18 @@ export interface ConfluenceLinkExposureSpec {
   viewersUpperBound?: boolean;
 }
 
-export type PermissionKey = 'BROWSE_PROJECTS' | 'EDIT_ISSUES' | 'TRANSITION_ISSUES' | 'ASSIGN_ISSUES';
+/** The permissions the engine acts on. */
+type CorePermissionKey = 'BROWSE_PROJECTS' | 'EDIT_ISSUES' | 'TRANSITION_ISSUES' | 'ASSIGN_ISSUES';
+export type PermissionKey = CorePermissionKey | 'CREATE_ISSUES';
+/** CREATE_ISSUES is present only when some rule asks for it; without it such a rule stays undecidable. */
+export type PermissionGrants = Record<CorePermissionKey, PermissionHolderSpec[]> & { CREATE_ISSUES?: PermissionHolderSpec[] };
 
 export interface GovernanceModel {
   modelId: string;
   title: string;
   framework: ComplianceFramework;
   users: PrincipalUser[];
-  permissionGrants: Record<PermissionKey, PermissionHolderSpec[]>;
+  permissionGrants: PermissionGrants;
   /** Issue security level members. Empty means no security level is in use. */
   confidentialSecurityHolders: PermissionHolderSpec[];
   statuses: WorkflowStatusSpec[];

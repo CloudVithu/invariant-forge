@@ -130,7 +130,16 @@ export function isVisible(model: GovernanceModel, f: Facts, via?: Derivation): b
 
 /** Effective permission: a scheme grant on an issue the user can see. */
 export function holdsPermission(model: GovernanceModel, key: PermissionKey, f: Facts, via?: Derivation): boolean {
-  return isVisible(model, f, via) && matchesAny(model.permissionGrants[key], f, via?.permission);
+  return isVisible(model, f, via) && matchesAny(model.permissionGrants[key] ?? [], f, via?.permission);
+}
+
+/**
+ * Create issues as asked before the issue exists. Jira also requires Browse projects, but no security
+ * level applies to an issue that is not there yet, and whoever creates it becomes its reporter.
+ */
+function mayCreate(model: GovernanceModel, f: Facts): boolean {
+  const creator = { ...f, isReporter: true };
+  return matchesAny(model.permissionGrants.BROWSE_PROJECTS, creator) && matchesAny(model.permissionGrants.CREATE_ISSUES ?? [], creator);
 }
 
 function fieldEmptiness(field: string, f: Facts): boolean | undefined {
@@ -187,9 +196,9 @@ function evalRule(model: GovernanceModel, rule: ConditionRule, f: Facts, via?: D
       return fromBool(parameterList(rule, 'accountId').includes(f.user.accountId));
     case 'system:check-permission-validator': {
       const key = rule.parameters.permissionKey;
-      return key in model.permissionGrants
-        ? fromBool(holdsPermission(model, key as PermissionKey, f))
-        : Tri.UNKNOWN;
+      if (!(key in model.permissionGrants)) return Tri.UNKNOWN;
+      if (key === 'CREATE_ISSUES' && f.statusId === '') return fromBool(mayCreate(model, f));
+      return fromBool(holdsPermission(model, key as PermissionKey, f));
     }
     case 'system:value-field-condition':
       return evalFieldRule(rule, f);
@@ -407,7 +416,7 @@ function emptyDerivation(): Derivation {
 function explainPermission(model: GovernanceModel, key: PermissionKey, f: Facts, clauses: string[], derivation: Derivation): void {
   const browse = firstMatch(model.permissionGrants.BROWSE_PROJECTS, f);
   const security = f.securityActive ? firstMatch(model.confidentialSecurityHolders, f) : undefined;
-  const grant = firstMatch(model.permissionGrants[key], f);
+  const grant = firstMatch(model.permissionGrants[key] ?? [], f);
   if (security) clauses.push(`inside the security level via ${describeHolder(security)}`);
   if (grant) clauses.push(`${key} via ${describeHolder(grant)}`);
   derivation.browse = browse ? holderKey(browse) : null;

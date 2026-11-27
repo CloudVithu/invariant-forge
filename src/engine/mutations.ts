@@ -73,7 +73,7 @@ function groupAt(t: WorkflowTransitionSpec, site: ConditionSite): ConditionGroup
 }
 
 function schemeOf(model: GovernanceModel, scheme: PermissionKey | 'CONFIDENTIAL'): PermissionHolderSpec[] {
-  return scheme === 'CONFIDENTIAL' ? model.confidentialSecurityHolders : model.permissionGrants[scheme];
+  return scheme === 'CONFIDENTIAL' ? model.confidentialSecurityHolders : need(model.permissionGrants[scheme], `scheme ${scheme}`);
 }
 
 /**

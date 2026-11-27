@@ -76,12 +76,26 @@ export type RawOrigin =
   /** One comma-separated value inside a restrict-issue-transition rule. */
   | { kind: 'criterion'; raw: RawRule; parent: RawConditionGroup; parameter: string; value: string };
 
+export interface UserFieldWrite {
+  transition: WorkflowTransitionSpec;
+  fieldId: string;
+  ruleKey: string;
+}
+
+/** Records that a step may change the issue in a way the model lacks, so findings after it are unsure. */
+export function markUnread(transition: WorkflowTransitionSpec, ruleKey: string): void {
+  const known = transition.unmodeledEffects ?? [];
+  if (!known.includes(ruleKey)) transition.unmodeledEffects = [...known, ruleKey];
+}
+
 export interface CompiledWorkflow {
   statuses: WorkflowStatusSpec[];
   transitions: WorkflowTransitionSpec[];
   gaps: InputGap[];
   /** Gaps that only matter if the model reads the named field. */
   fieldGaps: Array<{ field: 'assignee'; gap: InputGap }>;
+  /** Steps that may change another field. That only matters if it turns out to be a user field guards read. */
+  userFieldWrites: UserFieldWrite[];
   origins: Map<ConditionNode, RawOrigin>;
   statusIdByReference: Map<string, string>;
 }
@@ -240,10 +254,22 @@ function compileValidator(rule: RawRule): ConditionNode {
   return opaque(identified(rule));
 }
 
-function compilePostFunctions(t: RawTransition, gaps: InputGap[], fieldGaps: CompiledWorkflow['fieldGaps']): PostFunctionAction[] {
+/** Issue fields the model tracks. A screen or post function that touches one can change a verdict. */
+const GUARDED_FIELDS = ['resolution', 'assignee', 'security', 'securitylevel'];
+
+/** What one transition's screen and post functions could not be translated into. */
+interface Unread {
+  ruleKeys: string[];
+  fieldWrites: Array<{ fieldId: string; ruleKey: string }>;
+}
+
+function compilePostFunctions(t: RawTransition, gaps: InputGap[], fieldGaps: CompiledWorkflow['fieldGaps'], unread: Unread): PostFunctionAction[] {
   const actions: PostFunctionAction[] = [];
   const assigneeGap = (why: string) =>
     fieldGaps.push({ field: 'assignee', gap: { code: 'UNMODELED_ASSIGNEE_CHANGE', message: `Transition "${t.name}" ${why}, which is not modeled.`, blocksProof: true } });
+  const writes = (fieldId: string | undefined, ruleKey: string) => {
+    if (fieldId) unread.fieldWrites.push({ fieldId, ruleKey });
+  };
   for (const rule of t.actions ?? []) {
     const p = rule.parameters ?? {};
     switch (rule.ruleKey) {
@@ -259,22 +285,46 @@ function compilePostFunctions(t: RawTransition, gaps: InputGap[], fieldGaps: Com
         else if (p.field === 'assignee') {
           if (set) assigneeGap('writes a specific assignee');
           else actions.push('system:clear-assignee');
-        }
+        } else writes(p.field, rule.ruleKey);
         break;
       }
       case 'system:copy-value-from-other-field':
         if (p.targetFieldKey === 'assignee') assigneeGap('copies a value into the assignee');
         else if (p.targetFieldKey === 'resolution' || p.targetFieldKey === 'security') {
           gaps.push({ code: 'UNMODELED_FIELD_COPY', message: `Transition "${t.name}" copies a value into ${p.targetFieldKey}, which is not modeled.`, blocksProof: true });
-        }
+          unread.ruleKeys.push(rule.ruleKey);
+        } else writes(p.targetFieldKey, rule.ruleKey);
+        break;
+      // Sends data out; it does not itself change the issue.
+      case 'system:trigger-webhook':
         break;
       case 'forge:workflow-post-function':
       case 'connect:remote-workflow-function':
         gaps.push({ code: 'APP_POST_FUNCTION', message: `Transition "${t.name}" runs an app post function whose effects are unknown.`, blocksProof: false });
+        unread.ruleKeys.push(rule.ruleKey);
         break;
+      default:
+        gaps.push({ code: 'UNMODELED_TRANSITION_ACTION', message: `Transition "${t.name}" runs ${rule.ruleKey}, whose effects on the issue are not modeled.`, blocksProof: false });
+        unread.ruleKeys.push(rule.ruleKey);
     }
   }
   return actions;
+}
+
+/** A screen lets the person moving the issue change fields. Jira keeps it apart from the post functions. */
+function compileScreen(t: RawTransition, gaps: InputGap[], unread: Unread): void {
+  const screen = t.transitionScreen as (RawRule & { params?: Record<string, string> }) | null | undefined;
+  if (!screen?.ruleKey) return;
+  if (screen.ruleKey === 'system:remind-people-to-update-fields') {
+    // Atlassian's description spells the parameters of screen rules both ways.
+    const named = csv((screen.parameters ?? screen.params)?.remindingFieldIds);
+    if (named.length > 0 && !named.some((f) => GUARDED_FIELDS.includes(f))) {
+      for (const fieldId of named) unread.fieldWrites.push({ fieldId, ruleKey: screen.ruleKey });
+      return;
+    }
+  }
+  gaps.push({ code: 'UNMODELED_TRANSITION_SCREEN', message: `Transition "${t.name}" shows a screen (${screen.ruleKey}) on which fields may be changed, which is not modeled.`, blocksProof: false });
+  unread.ruleKeys.push(screen.ruleKey);
 }
 
 const TRANSITION_PERMISSION = /^jira\.permission\.transition\.(.+)$/;
@@ -319,6 +369,7 @@ function transitionOverride(
 export function compileWorkflow(workflow: RawWorkflow, details: RawStatusDetail[], lookup: NameLookup): CompiledWorkflow {
   const ctx: Context = { ...lookup, gaps: [], origins: new Map() };
   const fieldGaps: CompiledWorkflow['fieldGaps'] = [];
+  const userFieldWrites: UserFieldWrite[] = [];
   const detailByReference = new Map(details.map((d) => [d.statusReference, d]));
   const statusIdByReference = new Map<string, string>();
 
@@ -353,11 +404,13 @@ export function compileWorkflow(workflow: RawWorkflow, details: RawStatusDetail[
     const toCategory = categoryOf.get(toStatusId)!;
     const conditions = raw.conditions && (raw.conditions.conditions?.length || raw.conditions.conditionGroups?.length) ? compileGroup(raw.conditions, null, ctx) : undefined;
     const validators = (raw.validators ?? []).map(compileValidator);
-    const postFunctions = compilePostFunctions(raw, ctx.gaps, fieldGaps);
+    const unread: Unread = { ruleKeys: [], fieldWrites: [] };
+    const postFunctions = compilePostFunctions(raw, ctx.gaps, fieldGaps, unread);
+    compileScreen(raw, ctx.gaps, unread);
     if (teamManaged && !postFunctions.some((a) => a.endsWith('-resolution'))) {
       postFunctions.push(toCategory === 'DONE' ? 'system:set-resolution' : 'system:clear-resolution');
     }
-    transitions.push({
+    const compiled: WorkflowTransitionSpec = {
       id: String(raw.id),
       name: raw.name,
       type,
@@ -367,7 +420,10 @@ export function compileWorkflow(workflow: RawWorkflow, details: RawStatusDetail[
       ...(conditions ? { conditions } : {}),
       ...(validators.length ? { validators } : {}),
       postFunctions,
-    });
+    };
+    for (const ruleKey of unread.ruleKeys) markUnread(compiled, ruleKey);
+    userFieldWrites.push(...unread.fieldWrites.map((write) => ({ ...write, transition: compiled })));
+    transitions.push(compiled);
   }
   if (teamManaged) {
     ctx.gaps.push({
@@ -376,7 +432,7 @@ export function compileWorkflow(workflow: RawWorkflow, details: RawStatusDetail[
       blocksProof: false,
     });
   }
-  return { statuses, transitions, gaps: ctx.gaps, fieldGaps, origins: ctx.origins, statusIdByReference };
+  return { statuses, transitions, gaps: ctx.gaps, fieldGaps, userFieldWrites, origins: ctx.origins, statusIdByReference };
 }
 
 export const PROJECT_LEAD_ROLE = 'Project Lead (derived)';

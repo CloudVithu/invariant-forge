@@ -227,6 +227,17 @@ describe('closed accounts', () => {
   }
   const withoutLookalike = (text: string, closed: string, lookalike: string) => text.split(lookalike).join('<lookalike>').includes(closed);
 
+  it('reports and erases someone named only by the Create issues grant', async () => {
+    const store = memoryStore();
+    const only = '712020:create-only';
+    const model = liveModel(['staying']);
+    model.permissionGrants.CREATE_ISSUES = [{ type: 'user', parameter: only }];
+    await enforce(store, model);
+    const report = reporter({ [only]: 'closed' });
+    expect(await run(store, report)).toMatchObject({ status: 'completed', closed: 1, erasureFailures: 0 });
+    expect(ids(report)).toContain(only);
+    expect(everything(store)).not.toContain(only);
+  });
   it('leaves no trace of the account in any key or value', async () => {
     const { store, closed, lookalike } = await scattered();
     expect(await run(store, reporter({ [closed]: 'closed' }))).toMatchObject({ status: 'completed', closed: 1, erasureFailures: 0 });

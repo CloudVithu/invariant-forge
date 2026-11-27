@@ -27,7 +27,7 @@ import {
   type ValidatorMode,
   type WorkingMeta,
 } from '../services/actions';
-import { analyzeAuthorship, selfApprovalReason, type IssueHistory } from '../services/changelogSod';
+import { analyzeAuthorship, type IssueHistory } from '../services/changelogSod';
 import { eraseCallerData } from '../services/privacyLifecycle';
 import { registerProjects, unregisterCaller, unregisterProject } from '../services/privacyRegistry';
 import type { GovernanceModel } from '../types/governance';
@@ -529,12 +529,12 @@ async function issuePanel(
           );
         if (gate.result && permitted) {
           allowed = true;
-          reason = `You may execute "${t.name}": nothing in this issue's history or the verified configuration forbids it.`;
+          reason = `You may execute "${t.name}": this issue's history does not show it as your own work, and no other finding blocks it.`;
           break;
         }
         reason = gate.result
           ? `The verified configuration does not let you execute "${t.name}".`
-          : (selfApprovalReason(model, authorship, accountId, issueKey) ?? gate.errorMessage ?? '');
+          : (gate.errorMessage ?? '').replace(/^Invariant Compliance Gate: /, '');
       }
       sod = { canCurrentUserApprove: allowed, reason, priorSubmitters };
     }

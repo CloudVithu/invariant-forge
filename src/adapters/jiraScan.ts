@@ -69,6 +69,11 @@ const MAX_PROJECTS = 25;
 const MAX_GROUPS = 60;
 const MAX_USERS = 2000;
 const DEFAULT_CONTRACTOR_PATTERN = /contractor|vendor|external|partner|outsourc|guest/i;
+/** The words in that pattern which somebody chose on purpose. 'guest' also names Atlassian's own groups. */
+const DELIBERATE_EXTERNAL = /contractor|vendor|external|partner|outsourc/i;
+/** Site and Jira administrator groups, recognised by name. */
+const ADMIN_GROUP = /^(administrators|site-admins|org-admins|system-administrators|jira-(admins|administrators)(-.+)?)$/i;
+const MAX_ADMIN_GROUPS = 10;
 export const SYNTHETIC_USER_ID = 'invariant:any-other-licensed-user';
 const MODELED: PermissionKey[] = ['BROWSE_PROJECTS', 'EDIT_ISSUES', 'TRANSITION_ISSUES', 'ASSIGN_ISSUES'];
 
@@ -484,9 +489,45 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     return { ...link, attachedToConfidentialFlow: secured, allowedGroups: [...link.allowedGroups, ...readers.map((r) => r.name)] };
   });
 
+  // Guest-named groups can hold the very people who run a site. An administrator is not called external
+  // on that word alone. Only under the default pattern: a chosen pattern is taken as meant.
+  const guestOnly = new Set(
+    options.contractorGroupPattern
+      ? []
+      : [...users.values()]
+          .filter((u) => {
+            const matched = u.groups.filter((g) => contractorPattern.test(g));
+            return matched.length > 0 && !matched.some((g) => DELIBERATE_EXTERNAL.test(g)) && !customers.has(u.accountId);
+          })
+          .map((u) => u.accountId),
+  );
+  const guestAdmins = new Set<string>();
+  const adminGroupsUsed = new Set<string>();
+  if (guestOnly.size > 0) {
+    // Read only to judge that word: these groups and their other members do not enter the model.
+    const names = catalog.groups
+      .map((g) => g.name)
+      .filter((name) => ADMIN_GROUP.test(name) && !contractorPattern.test(name))
+      .sort()
+      .slice(0, MAX_ADMIN_GROUPS);
+    for (const { name, members, status } of await mapLimit(names, 4, async (name) => ({ name, ...(await fetchGroupMembers(api, name)) }))) {
+      if (status) warnings.push(`Members of ${name} could not be read (${status}), so a guest-named group still marks its members as external.`);
+      for (const m of members) {
+        if (!guestOnly.has(m.accountId)) continue;
+        guestAdmins.add(m.accountId);
+        adminGroupsUsed.add(name);
+      }
+    }
+  }
+  if (guestAdmins.size > 0) {
+    warnings.push(
+      `${guestAdmins.size} account(s) in guest-named groups are also in an administrator group (${[...adminGroupsUsed].sort().join(', ')}), so they are not treated as external or uncleared. Administrator groups are recognised by name: review this before relying on INV-ESC-02 or INV-PHI-04.`,
+    );
+  }
+
   for (const u of users.values()) {
     u.groups.sort();
-    const external = customers.has(u.accountId) || u.groups.some((g) => contractorPattern.test(g));
+    const external = customers.has(u.accountId) || (!guestAdmins.has(u.accountId) && u.groups.some((g) => contractorPattern.test(g)));
     u.isExternalContractor = external;
     u.clearedForPhiAndFinancials ??= !external;
   }

@@ -295,30 +295,38 @@ export async function decideTransition(
   const transitions = model.transitions.filter((t) => startsFrom(t, fromStatusId) && t.toStatusId === toStatusId);
   if (transitions.length === 0) return block('this transition is not part of the verified governance model. The model needs to be refreshed.');
   const actor = buildQuotient(model).archetypeOf(actorAccountId);
-  if (!actor) return block('your account is not part of the verified governance model. The model needs to be refreshed.');
+  if (!actor) return block(`your account was not in any group or role read by the last scan, or permissions changed since. A Jira administrator should rescan ${projectKey}.`);
 
   const r = verified ?? verifyGovernanceModel(model, { deadline: performance.now() + VALIDATOR_DEADLINE_MS });
   if (!r.complete) return block('verification did not finish, so compliance cannot be established.');
   const ids = new Set(transitions.map((t) => t.id));
-  const hit = r.violations.find((v) => {
+  const approvalHistory = issueLoader && isApprovalStep(model, transitions) ? issueLoader : null;
+  const found = r.violations.filter((v) => {
     if (!v.subject.transitionId || !ids.has(v.subject.transitionId)) return false;
     if (v.projectKeys.length > 0 && !v.projectKeys.includes(projectKey)) return false;
+    // An INV-SOD-01 finding says the configuration lets one person do both. Where this issue's history
+    // is consulted, it decides whether this person did.
+    if (v.invariant === 'INV-SOD-01' && approvalHistory) return false;
     return !v.subject.archetypeId || v.subject.archetypeId === actor.id;
   });
-  if (hit) return block(`${hit.invariant}: ${hit.description}`);
-
-  if (issueLoader && isApprovalStep(model, transitions)) {
-    let history: IssueHistory;
-    try {
-      history = await issueLoader(issueKey);
-    } catch (error) {
-      return block(`the history of ${issueKey} could not be read (${error instanceof Error ? error.message : String(error)}), so self-approval cannot be ruled out.`);
-    }
-    if (!history.complete) return block(`the history of ${issueKey} is too long to read completely, so self-approval cannot be ruled out.`);
-    const reason = selfApprovalReason(model, analyzeAuthorship(history, model), actorAccountId, issueKey);
-    if (reason) return block(reason);
+  const reasons = [...new Set(found.map((v) => `${v.invariant}: ${v.description}`))];
+  if (approvalHistory) {
+    const reason = await historyReason(model, approvalHistory, issueKey, actorAccountId);
+    if (reason) reasons.push(reason);
   }
-  return { result: true };
+  return reasons.length ? block(reasons.join(' Also: ')) : { result: true };
+}
+
+/** Why this issue's own history stops the actor approving it, or null when it does not. */
+async function historyReason(model: GovernanceModel, load: (issueKey: string) => Promise<IssueHistory>, issueKey: string, actorAccountId: string): Promise<string | null> {
+  let history: IssueHistory;
+  try {
+    history = await load(issueKey);
+  } catch (error) {
+    return `the history of ${issueKey} could not be read (${error instanceof Error ? error.message : String(error)}), so self-approval cannot be ruled out.`;
+  }
+  if (!history.complete) return `the history of ${issueKey} is too long to read completely, so self-approval cannot be ruled out.`;
+  return selfApprovalReason(model, analyzeAuthorship(history, model), actorAccountId, issueKey);
 }
 
 /**

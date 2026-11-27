@@ -38,6 +38,15 @@ export interface Authorship {
   currentSubmitters: AuthorAction[];
   /** Every submission ever made on the issue. */
   allSubmitters: AuthorAction[];
+  /**
+   * Empty when the latest move is a recognised submission. Otherwise the moves since the last
+   * submission, rejection or reopen (or that rejection or reopen itself, when nothing followed it).
+   */
+  unexplainedMoves: AuthorAction[];
+  /** True when a move since the last rejection or reopen records no author. */
+  authorMissing: boolean;
+  /** False when the issue has never changed status. */
+  everMoved: boolean;
 }
 
 const REJECTION_NAME = /reject|decline|disapprov|return|send back|rework|request changes/i;
@@ -51,26 +60,46 @@ const isReset = (t: WorkflowTransitionSpec) => t.transitionClass === 'reopen' ||
 export function analyzeAuthorship(history: IssueHistory, model: GovernanceModel): Authorship {
   const all: AuthorAction[] = [];
   let current: AuthorAction[] = [];
+  /** Moves after the latest submission, rejection or reopen. */
+  let since: AuthorAction[] = [];
+  let latest: AuthorAction | null = null;
+  let latestSubmits = false;
+  let authorMissing = false;
   for (const change of history.statusChanges) {
     const candidates = matchingTransitions(model, change.fromStatusId, change.toStatusId);
     // When several transitions join the same statuses, assume the reading that restricts more.
     const submit = candidates.find((t) => t.transitionClass === 'submit');
+    const action: AuthorAction = {
+      accountId: change.authorAccountId,
+      displayName: change.authorDisplayName,
+      transitionName: submit?.name ?? candidates[0]?.name ?? 'a move that is not in the scanned workflow',
+      fromStatusId: change.fromStatusId,
+      toStatusId: change.toStatusId,
+      at: change.at,
+    };
+    latest = action;
+    latestSubmits = submit !== undefined;
+    const reset = !submit && candidates.length > 0 && candidates.every(isReset);
+    if (reset) {
+      current = [];
+      authorMissing = false;
+    }
+    authorMissing ||= !action.accountId;
     if (submit) {
-      const action: AuthorAction = {
-        accountId: change.authorAccountId,
-        displayName: change.authorDisplayName,
-        transitionName: submit.name,
-        fromStatusId: change.fromStatusId,
-        toStatusId: change.toStatusId,
-        at: change.at,
-      };
       all.push(action);
       current.push(action);
-    } else if (candidates.length > 0 && candidates.every(isReset)) {
-      current = [];
     }
+    if (submit || reset) since = [];
+    else since.push(action);
   }
-  return { creatorAccountId: history.creatorAccountId, currentSubmitters: current, allSubmitters: all };
+  return {
+    creatorAccountId: history.creatorAccountId,
+    currentSubmitters: current,
+    allSubmitters: all,
+    unexplainedMoves: latestSubmits || !latest ? [] : since.length ? since : [latest],
+    authorMissing,
+    everMoved: latest !== null,
+  };
 }
 
 /** Whether this pending move is an approval or sign-off. */
@@ -93,17 +122,29 @@ export function formatInstant(at: string): string {
 export function selfApprovalReason(model: GovernanceModel, authorship: Authorship, accountId: string, issueKey: string): string | null {
   const statusName = (id: string) => model.statuses.find((s) => s.id === id)?.name ?? id;
   const cite = (a: AuthorAction) => `"${a.transitionName}" (${statusName(a.fromStatusId)} -> ${statusName(a.toStatusId)}, ${formatInstant(a.at)})`;
+  const blocked = (why: string) => `INV-SOD-01 (runtime changelog): ${why}`;
   const own = authorship.currentSubmitters.find((a) => a.accountId === accountId);
   if (own) {
-    return `INV-SOD-01 (runtime changelog): on ${issueKey} you performed ${cite(own)} since the last rejection or reopen, so you cannot also approve it.`;
+    return blocked(`on ${issueKey} you performed ${cite(own)} since the last rejection or reopen, so you cannot also approve it.`);
   }
-  if (authorship.creatorAccountId !== accountId) return null;
-  const earlier = authorship.allSubmitters.find((a) => a.accountId === accountId);
-  if (earlier) {
-    return `INV-SOD-01 (runtime changelog): you created ${issueKey} and performed ${cite(earlier)}, so you remain its author and cannot approve it.`;
+  if (authorship.authorMissing) {
+    return blocked(`a status change on ${issueKey} since the last rejection or reopen has no recorded author, so self-approval cannot be ruled out.`);
   }
-  if (authorship.allSubmitters.length === 0) {
-    return `INV-SOD-01 (runtime changelog): you created ${issueKey} and nobody else submitted it, so you cannot approve your own work.`;
+  if (authorship.creatorAccountId === accountId) {
+    const earlier = authorship.allSubmitters.find((a) => a.accountId === accountId);
+    if (earlier) return blocked(`you created ${issueKey} and performed ${cite(earlier)}, so you remain its author and cannot approve it.`);
+    if (authorship.allSubmitters.length === 0) return blocked(`you created ${issueKey} and nobody else submitted it, so you cannot approve your own work.`);
+  }
+  // A submission only covers the route it took. Whoever put the issue back in front of an approver by
+  // some other route may be its author under a name this app does not recognise.
+  const moved = authorship.unexplainedMoves.find((a) => a.accountId === accountId);
+  if (moved) {
+    return blocked(
+      `the latest move on ${issueKey} was not recognised as a submission, and you performed ${cite(moved)}, so self-approval cannot be ruled out. Somebody who has not moved it since can approve.`,
+    );
+  }
+  if (!authorship.everMoved && !authorship.creatorAccountId) {
+    return blocked(`neither a submission nor the creator of ${issueKey} is recorded, so self-approval cannot be ruled out.`);
   }
   return null;
 }

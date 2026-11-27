@@ -138,10 +138,11 @@ describe('workflow validator: changelog gate and enforcement mode', () => {
     const store = enforced(separated(), { 'validator-mode:CHG': 'off' });
     expect((await gate(store, 'app-1', history('dev-1', ['app-1', 'todo', 'review']))).result).toBe(false);
   });
-  it('still blocks model-level violations before looking at history', async () => {
+  it('lets the issue history decide a self-approval the configuration allows', async () => {
     const flawed = variant((x) => (byId(x.transitions, 'approve').conditions = any(inGroup('approvers'), isApproverField)));
-    const r = await gate(enforced(flawed), 'dev-2', history('zed'));
-    expect(r.errorMessage).toContain('INV-SOD-01');
+    const submittedBy = history('zed', ['dev-1', 'todo', 'review']);
+    expect(await gate(enforced(flawed), 'dev-2', submittedBy)).toEqual({ result: true });
+    expect((await gate(enforced(flawed), 'dev-1', submittedBy)).errorMessage).toContain('INV-SOD-01 (runtime changelog)');
   });
   it('recognises a sign-off step that is only named by its destination status', async () => {
     const m = cleanModel();

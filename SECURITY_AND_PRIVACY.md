@@ -104,7 +104,12 @@ Administrator checks run on the server against Jira, on every call. The interfac
 
 ## 6. Acting as the app
 
-The app's own code calls `api.asApp()` for exactly **one** thing: reading an issue's creator, status and change history inside the `jira:workflowValidator` function. A validator must see the whole history, whoever is transitioning. The result is an allow or a block with a reason. The reason can name a transition, its statuses and its time.
+The app's own code calls `api.asApp()` for **two** things, both inside the `jira:workflowValidator` function:
+
+1. Reading an issue's creator, status and change history. A validator must see the whole history, whoever is transitioning.
+2. Only when the person transitioning was not in the last scan: reading that person's account type, active flag and groups, and whether they hold the project roles (or are the project lead) that the scanned configuration names. It is used for that one decision, held in memory and not stored. If any of it cannot be read completely, the transition is treated as unverified: enforce-closed blocks it and audit-open logs it. The reason carries fixed text and at most an HTTP status.
+
+The result is an allow or a block with a reason. The reason can name a transition, its statuses and its time.
 
 If neither the invocation context nor the event identifies the user, the validator asks Jira once, as the user (`/rest/api/3/myself`). If that fails, the user stays unknown and the transition is blocked. A test asserts that `asApp()` appears nowhere else in `src/`.
 

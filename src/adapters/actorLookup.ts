@@ -28,6 +28,14 @@ async function read(api: ProductApi, path: Parameters<typeof jira>[1]): Promise<
   return reply.data;
 }
 
+const isText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+const namesOf = (groups: Group[]) => groups.map((g) => g.name).sort();
+
+function namedGroups(value: unknown): Group[] {
+  if (!Array.isArray(value) || !value.every((g) => isRecord(g) && isText(g.name))) throw unexpected();
+  return value as Group[];
+}
+
 async function readPerson(api: ProductApi, accountId: string): Promise<{ customer: boolean; groups: Group[] }> {
   const user = await read(api, route`/rest/api/3/user?accountId=${accountId}&expand=groups`);
   if (!isRecord(user) || user.accountId !== accountId || typeof user.accountType !== 'string' || typeof user.active !== 'boolean') throw unexpected();
@@ -35,8 +43,12 @@ async function readPerson(api: ProductApi, accountId: string): Promise<{ custome
   const items = user.groups?.items;
   if (!Array.isArray(items) || typeof user.groups.size !== 'number') throw unexpected();
   if (user.groups.size > items.length) throw new LookupFailure('Jira returned only part of your groups');
-  if (!items.every((g) => isRecord(g) && typeof g.name === 'string' && g.name !== '')) throw unexpected();
-  return { customer: user.accountType === 'customer', groups: items as Group[] };
+  const groups = namedGroups(items);
+  // Atlassian does not say whether the list inside the user reply can be capped without saying so, and a
+  // dropped group could be the one that marks somebody external. The group endpoint must name the same.
+  const again = namedGroups(await read(api, route`/rest/api/3/user/groups?accountId=${accountId}`));
+  if (JSON.stringify(namesOf(groups)) !== JSON.stringify(namesOf(again))) throw new LookupFailure('Jira returned two different group lists for you');
+  return { customer: user.accountType === 'customer', groups };
 }
 
 /** Whether the person holds a role, directly or through one of their groups. Every actor must be readable. */
@@ -44,10 +56,11 @@ function holds(role: unknown, accountId: string, groups: Group[]): boolean {
   if (!isRecord(role) || !Array.isArray(role.actors)) throw unexpected();
   let held = false;
   for (const actor of role.actors) {
-    if (typeof actor?.actorUser?.accountId === 'string') held ||= actor.actorUser.accountId === accountId;
-    else if (actor?.actorGroup?.groupId || actor?.actorGroup?.name) {
+    if (isText(actor?.actorUser?.accountId)) held ||= actor.actorUser.accountId === accountId;
+    else if (isText(actor?.actorGroup?.groupId) || isText(actor?.actorGroup?.name)) {
       const { groupId, name } = actor.actorGroup;
-      held ||= groups.some((g) => (groupId !== undefined && g.groupId === groupId) || (name !== undefined && g.name === name));
+      // Jira allows a null group id: only a value that identifies something may match.
+      held ||= groups.some((g) => (isText(groupId) && g.groupId === groupId) || (isText(name) && g.name === name));
     } else throw unexpected();
   }
   return held;

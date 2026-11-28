@@ -166,6 +166,7 @@ describe('REST call hygiene across src/', () => {
  * x-atlassian-oauth2-scopes of the published Jira v3 and Confluence v2 OpenAPI documents.
  */
 const ACCEPTED: Record<string, string[][]> = {
+  'GET /rest/api/3/user/groups': [['read:jira-user'], ['read:group:jira']],
   'GET /rest/api/3/user': [['read:jira-user'], ['read:application-role:jira', 'read:avatar:jira', 'read:group:jira', 'read:user:jira']],
   'GET /rest/api/3/field': [['read:jira-work'], ['read:avatar:jira', 'read:field-configuration:jira', 'read:field:jira', 'read:project-category:jira', 'read:project:jira']],
   'GET /rest/api/3/group/bulk': [['read:jira-user'], ['read:group:jira']],

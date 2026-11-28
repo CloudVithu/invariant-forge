@@ -107,7 +107,7 @@ Administrator checks run on the server against Jira, on every call. The interfac
 The app's own code calls `api.asApp()` for **two** things, both inside the `jira:workflowValidator` function:
 
 1. Reading an issue's creator, status and change history. A validator must see the whole history, whoever is transitioning.
-2. Only when the person transitioning was not in the last scan: reading that person's account type, active flag and groups, and whether they hold the project roles (or are the project lead) that the scanned configuration names. It is used for that one decision, held in memory and not stored. If any of it cannot be read completely, the transition is treated as unverified: enforce-closed blocks it and audit-open logs it. The reason carries fixed text and at most an HTTP status.
+2. Only when the person transitioning was not in the last scan: reading that person's account type, active flag and groups (from two Jira endpoints that must agree), and whether they hold the project roles (or are the project lead) that the scanned configuration names. The person is also refused if the scanned configuration shows no way for them to take the step, because it then no longer describes their access. It is used for that one decision, held in memory and not stored. If any of it cannot be read completely, the transition is treated as unverified: enforce-closed blocks it and audit-open logs it. The reason carries fixed text and at most an HTTP status.
 
 The result is an allow or a block with a reason. The reason can name a transition, its statuses and its time.
 

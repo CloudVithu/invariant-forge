@@ -63,7 +63,8 @@ function groupMembers(model: GovernanceModel, group: string): PrincipalUser[] {
   return quotientOf(model).archetypes.filter((a) => a.representative.groups.includes(group)).map((a) => a.representative);
 }
 
-function canStep(model: GovernanceModel, projectKey: string, user: PrincipalUser, t: WorkflowTransitionSpec, from: string): boolean {
+/** Whether the configuration lets this user take the step in some assignment, field and security situation. */
+export function canStep(model: GovernanceModel, projectKey: string, user: PrincipalUser, t: WorkflowTransitionSpec, from: string): boolean {
   for (const situation of situations(model, projectKey, from)) {
     if (evalTransition(model, t, { ...situation, user }) !== Tri.FALSE) return true;
   }

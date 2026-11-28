@@ -1,6 +1,7 @@
 import { BLUEPRINT_IDS, loadBlueprint, parseBlueprintId } from '../blueprints';
 import { synthesizeRepair, type RepairResult } from '../engine/cegarRepair';
 import { startsFrom } from '../engine/guardEval';
+import { canStep } from '../engine/knobs';
 import { analyzeAuthorship, isApprovalStep, selfApprovalReason, type IssueHistory } from './changelogSod';
 import { CHECKED_INVARIANTS, verifyGovernanceModel, type InvariantId, type Violation, type VerificationResult, type WitnessStep } from '../engine/modelChecker';
 import { buildQuotient } from '../engine/quotient';
@@ -316,6 +317,13 @@ export async function decideTransition(
     judged = { ...model, users: [...model.users, person] };
     earlier = undefined;
     actor = buildQuotient(judged).archetypeOf(actorAccountId);
+    // Jira let this person try the step. If what the scan read gives them no way to, something changed since,
+    // and no finding could be credited to them: finding nothing would then prove nothing.
+    if (!transitions.some((t) => canStep(judged, projectKey, person, t, fromStatusId))) {
+      return block(
+        `your account was not in the last scan, and what it read does not explain how you may take this step, so your access cannot be judged. A Jira administrator should rescan ${projectKey}.`,
+      );
+    }
   }
   if (!actor) return block(`your account was not in any group or role read by the last scan, or permissions changed since. A Jira administrator should rescan ${projectKey}.`);
 

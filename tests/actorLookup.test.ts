@@ -24,14 +24,19 @@ type Routes = Parameters<typeof mockApi>[0];
 const site = (overrides: Routes = {}) =>
   mockApi({
     'GET /rest/api/3/user': { body: user() },
+    'GET /rest/api/3/user/groups': { body: [{ name: 'devs', groupId: 'g-devs' }] },
     'GET /rest/api/3/project/CHG/role': { body: ROLE_LIST },
     'GET /rest/api/3/project/CHG/role/1': { body: { actors: [{ actorUser: { accountId: ID } }, { actorUser: { accountId: 'somebody-else' } }] } },
     'GET /rest/api/3/project/CHG/role/2': { body: { actors: [{ actorGroup: { groupId: 'g-devs' } }] } },
     ...overrides,
   });
 const load = (api: ProductApi = site(), m: GovernanceModel = model, limit?: number) => loadMissingActor(m, 'CHG', ID, api, limit);
-const as = (extra: Record<string, unknown>, groups?: string[]) =>
-  load(site({ 'GET /rest/api/3/user': { body: user(extra, groups?.map((name) => ({ name, groupId: `g-${name}` }))) } }));
+/** Both of Jira's group lists, agreeing. */
+const memberOf = (groups: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}): Routes => ({
+  'GET /rest/api/3/user': { body: user(extra, groups) },
+  'GET /rest/api/3/user/groups': { body: groups },
+});
+const as = (extra: Record<string, unknown>, groups: string[] = ['devs']) => load(site(memberOf(groups.map((name) => ({ name, groupId: `g-${name}` })), extra)));
 
 describe('loadMissingActor', () => {
   it('returns the person with roles held directly and through a group id', async () => {
@@ -56,7 +61,7 @@ describe('loadMissingActor', () => {
   it('reads no role when the model names none', async () => {
     const api = site();
     await load(api, naming());
-    expect(api.calls.map((c) => c.path.split('?')[0])).toEqual(['/rest/api/3/user']);
+    expect(api.calls.map((c) => c.path.split('?')[0])).toEqual(['/rest/api/3/user', '/rest/api/3/user/groups']);
   });
   it('reads the lead only when the model names the lead role', async () => {
     const api = site({ 'GET /rest/api/3/project/CHG': { body: { lead: { accountId: ID } } } });
@@ -84,7 +89,7 @@ describe('loadMissingActor', () => {
   it.each([[{ active: false }], [{ accountType: 'app' }], [{ accountType: 'something-new' }]])('refuses %j', async (extra) => {
     await expect(as(extra)).rejects.toThrow(/not an active person/);
   });
-  it.each(['/rest/api/3/user', '/rest/api/3/project/CHG/role', '/rest/api/3/project/CHG/role/1', '/rest/api/3/project/CHG/role/2'])('fails when %s is refused', async (path) => {
+  it.each(['/rest/api/3/user', '/rest/api/3/user/groups', '/rest/api/3/project/CHG/role', '/rest/api/3/project/CHG/role/1', '/rest/api/3/project/CHG/role/2'])('fails when %s is refused', async (path) => {
     await expect(load(site({ [`GET ${path}`]: { status: 403 } }))).rejects.toThrow(/HTTP 403/);
   });
   it('fails when the lead cannot be read', async () => {
@@ -93,6 +98,31 @@ describe('loadMissingActor', () => {
   it('refuses part of the group list', async () => {
     await expect(load(site({ 'GET /rest/api/3/user': { body: user({ groups: { size: 3, items: [{ name: 'devs' }] } }) } }))).rejects.toThrow(/only part of your groups/);
   });
+  it.each<[string, Array<Record<string, unknown>>]>([
+    ['a group the first list lacks', [{ name: 'devs' }, { name: 'new-contractors' }]],
+    ['one group fewer', []],
+    ['another group', [{ name: 'other' }]],
+  ])('fails when the second group list has %s', async (_name, second) => {
+    await expect(load(site({ 'GET /rest/api/3/user/groups': { body: second } }))).rejects.toThrow(/two different group lists/);
+  });
+  it('accepts the two lists in any order', async () => {
+    const api = site({ ...memberOf([{ name: 'b' }, { name: 'a' }]), 'GET /rest/api/3/user/groups': { body: [{ name: 'a' }, { name: 'b' }] } });
+    expect((await load(api, naming())).groups).toEqual(['a', 'b']);
+  });
+  it.each<[string, unknown]>([
+    ['not a list', {}],
+    ['a group without a name', [{ groupId: 'g-devs' }]],
+  ])('fails when the second group list is %s', async (_name, body) => {
+    await expect(load(site({ 'GET /rest/api/3/user/groups': { body } }))).rejects.toThrow(/unexpected reply/);
+  });
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ['ids that are both null', { name: 'devs', groupId: null }, { name: 'other-group', groupId: null }],
+    ['ids that are both empty', { name: 'devs', groupId: '' }, { name: 'other-group', groupId: '' }],
+  ])('does not match a role through group %s', async (_name, mine, actorGroup) => {
+    const api = site({ ...memberOf([mine]), 'GET /rest/api/3/project/CHG/role/2': { body: { actors: [{ actorGroup }] } } });
+    expect((await load(api)).projectRoles.CHG).toEqual(['member']);
+  });
+
   it.each<[string, Routes]>([
     ['no account type', { 'GET /rest/api/3/user': { body: user({ accountType: undefined }) } }],
     ['no active flag', { 'GET /rest/api/3/user': { body: user({ active: undefined }) } }],

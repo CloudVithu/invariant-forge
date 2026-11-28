@@ -259,6 +259,18 @@ describe('a person the scan missed', () => {
     const r = await decideTransition(memory({ [storeKeys.live('FIN')]: model }), request, loader(submitted('acc-dev-1')), without, found(outsider));
     expect(r.errorMessage).toContain('INV-ESC-02');
   });
+  it('is blocked when what the scan read cannot explain how they may take the step', async () => {
+    // The approvers group was renamed after the scan. Jira lets its new member approve; the saved model, which
+    // knows the group by its old name, gives that person no way to, so none of its findings can reach them.
+    const renamed = missed({ groups: ['vendor-approvers'], isExternalContractor: true, clearedForPhiAndFinancials: false });
+    const r = await judge(found(renamed));
+    expect(r.result).toBe(false);
+    expect(r.errorMessage).toMatch(/does not explain how you may take this step/);
+    expect(r.errorMessage).toContain('rescan FIN');
+  });
+  it('is judged, not refused, when the scanned access does explain the step', async () => {
+    expect(await judge(found(missed({ groups: ['approvers'] })))).toEqual({ result: true });
+  });
   it('is matched by account id where the configuration names them', async () => {
     const named = variant((m) => (byId(m.transitions, 'approve').conditions = { kind: 'rule', ruleKey: 'system:user-is-account', parameters: { accountId: 'acc-new' } }));
     const r = await decideTransition(
@@ -319,6 +331,7 @@ describe('a person the scan missed', () => {
   it('works end to end with the real lookup', async () => {
     const jira = mockApi({
       'GET /rest/api/3/user': { body: { accountId: 'acc-new', accountType: 'atlassian', active: true, groups: { size: 1, items: [{ name: 'devs', groupId: 'gid-devs' }] } } },
+      'GET /rest/api/3/user/groups': { body: [{ name: 'devs', groupId: 'gid-devs' }] },
       'GET /rest/api/3/project/FIN/role': { body: { Developers: 'https://x/rest/api/3/project/101/role/10002' } },
       'GET /rest/api/3/project/FIN/role/10002': { body: { actors: [{ actorGroup: { name: 'devs', groupId: 'gid-devs' } }] } },
     });

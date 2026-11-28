@@ -133,7 +133,17 @@ describe('loadMissingActor', () => {
         throw new Error('unused');
       },
     });
-    for (const text of [refused, thrown]) {
+    // The request helper turns most errors into a reply, but passes a missing-consent error straight on.
+    const passedOn = await said({
+      requestJira: async () => {
+        throw Object.assign(new Error(`consent needed for ${ID} secret-body`), { name: 'NEEDS_AUTHENTICATION_ERR' });
+      },
+      requestConfluence: async () => {
+        throw new Error('unused');
+      },
+    });
+    expect(passedOn).toBe('a Jira request failed');
+    for (const text of [refused, thrown, passedOn]) {
       expect(text).not.toBe('resolved');
       expect(text).not.toContain(ID);
       expect(text).not.toContain('secret-body');

@@ -3,7 +3,7 @@ import { synthesizeRepair, type RepairResult } from '../engine/cegarRepair';
 import { startsFrom } from '../engine/guardEval';
 import { canStep } from '../engine/knobs';
 import { analyzeAuthorship, isApprovalStep, selfApprovalReason, type IssueHistory } from './changelogSod';
-import { CHECKED_INVARIANTS, verifyGovernanceModel, type InvariantId, type Violation, type VerificationResult, type WitnessStep } from '../engine/modelChecker';
+import { CHECKED_INVARIANTS, verifyGovernanceModel, type InvariantId, type Violation, type VerificationResult, type WitnessStep, escalationDescription, isPrivilegedStep } from '../engine/modelChecker';
 import { buildQuotient } from '../engine/quotient';
 import type { GovernanceModel, PrincipalUser } from '../types/governance';
 import { PRIVACY_INDEX_KEY, registerCaller } from './privacyRegistry';
@@ -340,7 +340,12 @@ export async function decideTransition(
     if (v.invariant === 'INV-SOD-01' && approvalHistory) return false;
     return !v.subject.archetypeId || v.subject.archetypeId === actorClass;
   });
-  const reasons = [...new Set(found.map((v) => `${v.invariant}: ${v.description}`))];
+  // Jira has already let this person try the step. For somebody external at an approval or deployment that
+  // is the violation itself, whether or not any state the model can reach brings them here.
+  const attempted = actor.isExternalContractor ? transitions.filter(isPrivilegedStep) : [];
+  const reasons = [
+    ...new Set([...found.map((v) => `${v.invariant}: ${v.description}`), ...attempted.map((t) => `INV-ESC-02: ${escalationDescription(t)}`)]),
+  ];
   if (approvalHistory) {
     const reason = await historyReason(model, approvalHistory, issueKey, actorAccountId);
     if (reason) reasons.push(reason);

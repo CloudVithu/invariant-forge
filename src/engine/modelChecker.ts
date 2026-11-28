@@ -222,6 +222,10 @@ function colleaguesOf(q: PrincipalQuotient, own: ActorArchetype, candidate: Prin
   return colleagues;
 }
 
+/** Approving and deploying are the steps INV-ESC-02 keeps external people out of. */
+export const isPrivilegedStep = (t: WorkflowTransitionSpec): boolean => t.transitionClass === 'approve' || t.transitionClass === 'deploy';
+export const escalationDescription = (t: WorkflowTransitionSpec): string => `An external contractor can execute ${t.transitionClass} transition "${t.name}".`;
+
 /** One breadth-first exploration of the product automaton for one candidate in one project context. */
 class Exploration {
   readonly firedTransitions = new Set<string>();
@@ -420,13 +424,13 @@ class Exploration {
 
   private checkTransition(node: number, t: WorkflowTransitionSpec, actor: number, before: { s: number; res: number; sec: number; sub: number; app: number }, after: { s: number; res: number; sec: number; sub: number; app: number }, move: Move): void {
     const here = { transitionId: t.id };
-    if (actor === 0 && this.own.isExternalContractor && (t.transitionClass === 'approve' || t.transitionClass === 'deploy')) {
+    if (actor === 0 && this.own.isExternalContractor && isPrivilegedStep(t)) {
       this.report(
         {
           key: `INV-ESC-02|${this.own.sig}|${t.id}`,
           invariant: 'INV-ESC-02',
           title: 'External contractor executes a privileged transition',
-          description: `An external contractor can execute ${t.transitionClass} transition "${t.name}".`,
+          description: escalationDescription(t),
           goal: { kind: 'escalation' },
           subject: { ...here, archetypeId: this.own.id },
         },

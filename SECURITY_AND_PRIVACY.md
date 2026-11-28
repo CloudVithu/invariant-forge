@@ -111,6 +111,8 @@ The app's own code calls `api.asApp()` for **two** things, both inside the `jira
 
 The result is an allow or a block with a reason. The reason can name a transition, its statuses and its time.
 
+**Limits of the runtime decision.** Somebody in the last scan is judged from what that scan read, so scan again after changing permissions, groups, roles or a workflow. For somebody the scan missed, the check that the scanned configuration shows a way for them to take the step counts any assignee, reporter, approver and security situation, because the issue's actual values of those are not read. Separately from that check, anybody judged external is refused on a step classed as an approval or deployment. Both the step's class and who counts as external are inferred from names and account type, and can be wrong.
+
 If neither the invocation context nor the event identifies the user, the validator asks Jira once, as the user (`/rest/api/3/myself`). If that fails, the user stays unknown and the transition is blocked. A test asserts that `asApp()` appears nowhere else in `src/`.
 
 Separately, Forge's `privacy.reportPersonalData` helper sends its request as the app. The weekly trigger that calls it runs with no user, and reads, rewrites and deletes only the app's own storage.

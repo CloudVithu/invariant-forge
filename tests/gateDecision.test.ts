@@ -8,7 +8,7 @@ import { decideTransition, evaluateTransition, storeKeys, type ActorLoader, type
 import { analyzeAuthorship, selfApprovalReason, type IssueHistory, type StatusChange } from '../src/services/changelogSod';
 import type { GovernanceModel, PrincipalUser } from '../src/types/governance';
 import { sodBadge } from '../ui/lib/verdict';
-import { byId, inGroup, status, transition, variant } from './fixtures';
+import { any, byId, inGroup, isAssignee, status, transition, variant } from './fixtures';
 import { MEMBERS, mockSite, type SiteOptions } from './jiraFixtures';
 import { mockApi, page } from './mockApi';
 
@@ -337,6 +337,77 @@ describe('a person the scan missed', () => {
     });
     expect(await judge((id, key, model) => loadMissingActor(model, key, id, jira))).toEqual({ result: true });
     expect(jira.calls[0].path).toContain('/rest/api/3/user?accountId=acc-new');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// An external person at an approval or deployment
+// ---------------------------------------------------------------------------------------------------
+
+describe('an external person trying to approve or deploy', () => {
+  /**
+   * The saved model offers a route through "is the assignee" that none of its own states can reach:
+   * nobody may edit or assign. Exploration therefore never finds this person approving.
+   */
+  const unreachable = (edit: (m: GovernanceModel) => void = () => {}) =>
+    variant((m) => {
+      byId(m.transitions, 'approve').conditions = any(inGroup('approvers'), isAssignee);
+      byId(m.transitions, 'deploy').conditions = any(inGroup('release'), isAssignee);
+      for (const s of m.statuses) s.editable = false;
+      edit(m);
+    });
+  const outsider: PrincipalUser = {
+    accountId: 'new-outsider',
+    displayName: 'new-outsider',
+    groups: ['devs', 'contractors'],
+    projectRoles: { CHG: [] },
+    isExternalContractor: true,
+    clearedForPhiAndFinancials: false,
+  };
+  const steps = { approve: ['review', 'approved'], deploy: ['approved', 'done'], submit: ['todo', 'review'] } as const;
+  const attempt = (model: GovernanceModel, step: keyof typeof steps, actorAccountId = 'new-outsider', person: PrincipalUser = outsider) => {
+    const [fromStatusId, toStatusId] = steps[step];
+    return decideTransition(
+      memory({ [storeKeys.live('CHG')]: model }),
+      { issueKey: 'CHG-1', projectKey: 'CHG', fromStatusId, toStatusId, actorAccountId },
+      loader(history('zed', ['zed', 'todo', 'review'])),
+      undefined,
+      async () => person,
+    );
+  };
+  const times = (text: string | undefined, part: string) => (text ?? '').split(part).length - 1;
+
+  it('is a case the verification alone does not catch', () => {
+    const judged = unreachable((m) => void m.users.push(outsider));
+    expect(verifyGovernanceModel(judged).violations.filter((v) => v.invariant === 'INV-ESC-02')).toEqual([]);
+  });
+  it.each(['approve', 'deploy'] as const)('is refused on %s even when no saved state could bring them there', async (step) => {
+    const r = await attempt(unreachable(), step);
+    expect(r.result).toBe(false);
+    expect(r.errorMessage).toContain(`INV-ESC-02: An external contractor can execute ${step} transition "${step}".`);
+  });
+  it('is refused the same way when the scan already lists them', async () => {
+    const r = await attempt(unreachable((m) => void m.users.push(outsider)), 'approve');
+    expect(r.errorMessage).toContain('INV-ESC-02');
+  });
+  it('is told once when the verification finds it too', async () => {
+    const reachable = variant((m) => void (byId(m.transitions, 'approve').conditions = inGroup('devs')));
+    const r = await attempt(reachable, 'approve');
+    expect(times(r.errorMessage, 'INV-ESC-02')).toBe(1);
+  });
+  it('is not refused for this on a step that neither approves nor deploys', async () => {
+    expect(await attempt(unreachable(), 'submit')).toEqual({ result: true });
+  });
+  it('leaves an internal person with the same route alone', async () => {
+    const insider = { ...outsider, groups: ['devs'], isExternalContractor: false, clearedForPhiAndFinancials: true };
+    expect(await attempt(unreachable(), 'approve', 'new-outsider', insider)).toEqual({ result: true });
+  });
+  it('is logged and let through in audit-open', async () => {
+    const log = vi.fn();
+    const store = memory({ [storeKeys.live('CHG')]: unreachable(), [storeKeys.validatorMode('CHG')]: 'audit-open' });
+    const event = { issue: { key: 'CHG-1' }, transition: { from: { id: 'review' }, to: { id: 'approved' } } };
+    expect(await evaluateTransition(store, event, { actorAccountId: 'new-outsider', actorLoader: async () => outsider, log })).toEqual({ result: true });
+    expect(log.mock.calls[0][0]).toContain('INV-ESC-02');
   });
 });
 

@@ -1,15 +1,16 @@
 /** What the runtime gate decides from an issue's history, how it says why, and who counts as external. */
 import { describe, expect, it, vi } from 'vitest';
+import { loadMissingActor } from '../src/adapters/actorLookup';
 import { scanLiveJiraGovernance, type ScanOptions } from '../src/adapters/jiraScan';
 import { verifyGovernanceModel } from '../src/engine/modelChecker';
 import { createUiHandlers } from '../src/resolvers/uiResolver';
-import { decideTransition, evaluateTransition, storeKeys, type ModelStore } from '../src/services/actions';
+import { decideTransition, evaluateTransition, storeKeys, type ActorLoader, type ModelStore } from '../src/services/actions';
 import { analyzeAuthorship, selfApprovalReason, type IssueHistory, type StatusChange } from '../src/services/changelogSod';
-import type { GovernanceModel } from '../src/types/governance';
+import type { GovernanceModel, PrincipalUser } from '../src/types/governance';
 import { sodBadge } from '../ui/lib/verdict';
 import { byId, inGroup, status, transition, variant } from './fixtures';
 import { MEMBERS, mockSite, type SiteOptions } from './jiraFixtures';
-import { page } from './mockApi';
+import { mockApi, page } from './mockApi';
 
 const change = (author: string, fromStatusId: string, toStatusId: string, n = 0): StatusChange => ({
   authorAccountId: author,
@@ -200,6 +201,115 @@ describe('every reason is reported', () => {
     expect(r.sod.canCurrentUserApprove).toBe(true);
     expect(r.sod.reason).toContain('You may execute "Approve"');
     expect(r.sod.reason).not.toContain('verified configuration forbids');
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Somebody the last scan did not include
+// ---------------------------------------------------------------------------------------------------
+
+describe('a person the scan missed', () => {
+  const missed = (extra: Partial<PrincipalUser> = {}): PrincipalUser => ({
+    accountId: 'acc-new',
+    displayName: 'acc-new',
+    groups: ['devs'],
+    projectRoles: { FIN: [] },
+    isExternalContractor: false,
+    clearedForPhiAndFinancials: true,
+    ...extra,
+  });
+  const request = { issueKey: 'FIN-1', projectKey: 'FIN', fromStatusId: REVIEW, toStatusId: APPROVED, actorAccountId: 'acc-new' };
+  const found = (person = missed()) => vi.fn<ActorLoader>(async () => person);
+  const failing = () => vi.fn<ActorLoader>(async () => Promise.reject(new Error('HTTP 403 from a Jira request')));
+  const stored = async (extra: Record<string, unknown> = {}) => memory({ [storeKeys.live('FIN')]: await scanSite(), ...extra });
+  const judge = async (actorLoader: ActorLoader, h = submitted('acc-dev-1')) => decideTransition(await stored(), request, loader(h), undefined, actorLoader);
+
+  it('is allowed to approve somebody else\'s submission', async () => {
+    const lookup = found();
+    expect(await judge(lookup)).toEqual({ result: true });
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(lookup.mock.calls[0].slice(0, 2)).toEqual(['acc-new', 'FIN']);
+  });
+  it('is blocked from approving their own submission', async () => {
+    expect((await judge(found(), submitted('acc-new'))).errorMessage).toContain('INV-SOD-01 (runtime changelog)');
+  });
+  it('is blocked by whatever else their access breaks', async () => {
+    const outsider = missed({ groups: ['approvers', 'contractors'], isExternalContractor: true, clearedForPhiAndFinancials: false });
+    expect((await judge(found(outsider))).errorMessage).toContain('INV-ESC-02');
+  });
+  it('is judged on a copy that includes them, not on a verification made without them', async () => {
+    // Nobody scanned is an external approver, so only a verification that includes this person finds it.
+    const model = await scanSite();
+    const without = verifyGovernanceModel(model);
+    const outsider = missed({ groups: ['approvers', 'contractors'], isExternalContractor: true, clearedForPhiAndFinancials: false });
+    const r = await decideTransition(memory({ [storeKeys.live('FIN')]: model }), request, loader(submitted('acc-dev-1')), without, found(outsider));
+    expect(r.errorMessage).toContain('INV-ESC-02');
+  });
+  it('is matched by account id where the configuration names them', async () => {
+    const named = variant((m) => (byId(m.transitions, 'approve').conditions = { kind: 'rule', ruleKey: 'system:user-is-account', parameters: { accountId: 'acc-new' } }));
+    const r = await decideTransition(
+      memory({ [storeKeys.live('CHG')]: named }),
+      { issueKey: 'CHG-1', projectKey: 'CHG', fromStatusId: 'review', toStatusId: 'approved', actorAccountId: 'acc-new' },
+      undefined,
+      undefined,
+      found(missed({ projectRoles: { CHG: [] } })),
+    );
+    expect(r.errorMessage).toContain('INV-SOD-01');
+  });
+  it('is not looked up when the scan already has them', async () => {
+    const lookup = found();
+    await decideTransition(await stored(), { ...request, actorAccountId: 'acc-dev-2' }, loader(submitted('acc-dev-1')), undefined, lookup);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+  it('is blocked, with the reason, when the lookup fails', async () => {
+    const r = await judge(failing());
+    expect(r.result).toBe(false);
+    expect(r.errorMessage).toContain('could not be established (HTTP 403');
+    expect(r.errorMessage).toContain('rescan FIN');
+  });
+  it('is only logged in audit-open when the lookup fails', async () => {
+    const log = vi.fn();
+    const store = await stored({ [storeKeys.validatorMode('FIN')]: 'audit-open' });
+    const event = { issue: { key: 'FIN-1' }, transition: { from: { id: REVIEW }, to: { id: APPROVED } } };
+    expect(await evaluateTransition(store, event, { actorAccountId: 'acc-new', actorLoader: failing(), log })).toEqual({ result: true });
+    expect(log.mock.calls[0][0]).toContain('could not be established');
+    expect(log.mock.calls[0][0]).not.toContain('acc-new');
+  });
+  it('reaches the same decision through the enforcement wrapper', async () => {
+    const event = { issue: { key: 'FIN-1' }, transition: { from: { id: REVIEW }, to: { id: APPROVED } } };
+    const lookup = found();
+    expect(await evaluateTransition(await stored(), event, { actorAccountId: 'acc-new', actorLoader: lookup, issueLoader: loader(submitted('acc-dev-1')) })).toEqual({ result: true });
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+  it('is blocked if the lookup describes somebody else', async () => {
+    expect((await judge(found(missed({ accountId: 'somebody-else' })))).result).toBe(false);
+  });
+  it('is blocked if verifying the copy cannot finish', async () => {
+    const store = await stored();
+    let clock = 0;
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => (clock += 10_000));
+    try {
+      expect((await decideTransition(store, request, loader(submitted('acc-dev-1')), undefined, found())).errorMessage).toMatch(/did not finish/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it('leaves nothing behind in storage', async () => {
+    const base = await stored();
+    const written: string[] = [];
+    const store: ModelStore = { get: base.get, set: async (k) => void written.push(k), delete: async (k) => void written.push(k) };
+    expect(await decideTransition(store, request, loader(submitted('acc-dev-1')), undefined, found())).toEqual({ result: true });
+    expect(written).toEqual([]);
+    expect(JSON.stringify(await base.get(storeKeys.live('FIN')))).not.toContain('acc-new');
+  });
+  it('works end to end with the real lookup', async () => {
+    const jira = mockApi({
+      'GET /rest/api/3/user': { body: { accountId: 'acc-new', accountType: 'atlassian', active: true, groups: { size: 1, items: [{ name: 'devs', groupId: 'gid-devs' }] } } },
+      'GET /rest/api/3/project/FIN/role': { body: { Developers: 'https://x/rest/api/3/project/101/role/10002' } },
+      'GET /rest/api/3/project/FIN/role/10002': { body: { actors: [{ actorGroup: { name: 'devs', groupId: 'gid-devs' } }] } },
+    });
+    expect(await judge((id, key, model) => loadMissingActor(model, key, id, jira))).toEqual({ result: true });
+    expect(jira.calls[0].path).toContain('/rest/api/3/user?accountId=acc-new');
   });
 });
 

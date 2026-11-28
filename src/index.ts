@@ -1,5 +1,6 @@
 import kvs, { WhereConditions } from '@forge/kvs';
 import Resolver from '@forge/resolver';
+import { loadMissingActor } from './adapters/actorLookup';
 import { loadIssueHistory } from './adapters/jiraGovernanceAdapter';
 import { asAppApi, asUserApi, jira, route } from './adapters/productApi';
 import { createUiHandlers, UI_RESOLVER_KEYS } from './resolvers/uiResolver';
@@ -66,12 +67,18 @@ async function actorOf(event: ValidatorEvent | undefined, context: InvocationCon
   }
 }
 
-/** History is read as the app: a validator must see it whoever is transitioning. */
-export const validatorHandler = async (event: ValidatorEvent, context?: InvocationContext) =>
-  evaluateTransition(store, event, {
+/**
+ * Read as the app: the history, which a validator must see whoever is transitioning, and the current
+ * access of somebody the last scan did not include.
+ */
+export const validatorHandler = async (event: ValidatorEvent, context?: InvocationContext) => {
+  const app = asAppApi();
+  return evaluateTransition(store, event, {
     actorAccountId: await actorOf(event, context),
-    issueLoader: (issueKey) => loadIssueHistory(issueKey, asAppApi()),
+    issueLoader: (issueKey) => loadIssueHistory(issueKey, app),
+    actorLoader: (accountId, projectKey, model) => loadMissingActor(model, projectKey, accountId, app),
   });
+};
 
 export const verifyAction = (input: Parameters<typeof verify>[2], context?: InvocationContext) => verify(store, callerOf(context), input);
 

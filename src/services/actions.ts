@@ -4,7 +4,7 @@ import { startsFrom } from '../engine/guardEval';
 import { analyzeAuthorship, isApprovalStep, selfApprovalReason, type IssueHistory } from './changelogSod';
 import { CHECKED_INVARIANTS, verifyGovernanceModel, type InvariantId, type Violation, type VerificationResult, type WitnessStep } from '../engine/modelChecker';
 import { buildQuotient } from '../engine/quotient';
-import type { GovernanceModel } from '../types/governance';
+import type { GovernanceModel, PrincipalUser } from '../types/governance';
 import { PRIVACY_INDEX_KEY, registerCaller } from './privacyRegistry';
 
 /** The slice of Forge KVS the app needs. Values default to governance models. */
@@ -255,11 +255,16 @@ export interface ValidatorResult {
   errorMessage?: string;
 }
 
+/** Its errors must be safe to show and to log. */
+export type ActorLoader = (accountId: string, projectKey: string, model: GovernanceModel) => Promise<PrincipalUser>;
+
 export interface ValidatorOptions {
   /** The acting user, from the Forge invocation context. */
   actorAccountId?: string | null;
   /** Reads one issue's status history, for instance-level segregation of duties. */
   issueLoader?: (issueKey: string) => Promise<IssueHistory>;
+  /** Reads the current access of somebody the last scan did not include. */
+  actorLoader?: ActorLoader;
   /** Receives what audit-open mode let through. */
   log?: (message: string) => void;
 }
@@ -281,6 +286,7 @@ export async function decideTransition(
   request: GateRequest,
   issueLoader?: ValidatorOptions['issueLoader'],
   verified?: VerificationResult,
+  actorLoader?: ActorLoader,
 ): Promise<ValidatorResult> {
   const { issueKey, projectKey, fromStatusId, toStatusId, actorAccountId } = request;
   const model = await store.get(storeKeys.live(projectKey));
@@ -294,12 +300,29 @@ export async function decideTransition(
   }
   const transitions = model.transitions.filter((t) => startsFrom(t, fromStatusId) && t.toStatusId === toStatusId);
   if (transitions.length === 0) return block('this transition is not part of the verified governance model. The model needs to be refreshed.');
-  const actor = buildQuotient(model).archetypeOf(actorAccountId);
+  let judged = model;
+  let earlier = verified;
+  let actor = buildQuotient(model).archetypeOf(actorAccountId);
+  if (!actor && actorLoader) {
+    let person: PrincipalUser;
+    try {
+      person = await actorLoader(actorAccountId, projectKey, model);
+    } catch (error) {
+      return block(
+        `your account was not in the last scan, and your current access could not be established (${error instanceof Error ? error.message : 'a Jira request failed'}). A Jira administrator should rescan ${projectKey}.`,
+      );
+    }
+    // A copy for this one decision. A verification made without this person says nothing about them.
+    judged = { ...model, users: [...model.users, person] };
+    earlier = undefined;
+    actor = buildQuotient(judged).archetypeOf(actorAccountId);
+  }
   if (!actor) return block(`your account was not in any group or role read by the last scan, or permissions changed since. A Jira administrator should rescan ${projectKey}.`);
 
-  const r = verified ?? verifyGovernanceModel(model, { deadline: performance.now() + VALIDATOR_DEADLINE_MS });
+  const r = earlier ?? verifyGovernanceModel(judged, { deadline: performance.now() + VALIDATOR_DEADLINE_MS });
   if (!r.complete) return block('verification did not finish, so compliance cannot be established.');
   const ids = new Set(transitions.map((t) => t.id));
+  const actorClass = actor.id;
   const approvalHistory = issueLoader && isApprovalStep(model, transitions) ? issueLoader : null;
   const found = r.violations.filter((v) => {
     if (!v.subject.transitionId || !ids.has(v.subject.transitionId)) return false;
@@ -307,7 +330,7 @@ export async function decideTransition(
     // An INV-SOD-01 finding says the configuration lets one person do both. Where this issue's history
     // is consulted, it decides whether this person did.
     if (v.invariant === 'INV-SOD-01' && approvalHistory) return false;
-    return !v.subject.archetypeId || v.subject.archetypeId === actor.id;
+    return !v.subject.archetypeId || v.subject.archetypeId === actorClass;
   });
   const reasons = [...new Set(found.map((v) => `${v.invariant}: ${v.description}`))];
   if (approvalHistory) {
@@ -347,6 +370,8 @@ export async function evaluateTransition(store: ModelStore, event: ValidatorEven
         store,
         { issueKey: key, projectKey, fromStatusId: from, toStatusId: to, actorAccountId: options.actorAccountId ?? event.user?.accountId ?? null },
         options.issueLoader,
+        undefined,
+        options.actorLoader,
       );
     } catch (error) {
       decision = block(`verification failed (${error instanceof Error ? error.message : String(error)}), so compliance cannot be established.`);

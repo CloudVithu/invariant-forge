@@ -450,6 +450,9 @@ async function linkedPageExposure(api: ProductApi, issueKey: string, model: Gove
   return { pages, warnings };
 }
 
+const NOT_IN_SCAN =
+  'Your account was not in the last scan, so this panel does not assess it. Where the Invariant validator is on a step, it checks your current access when you try it.';
+
 async function issuePanel(
   store: ModelStore,
   api: ProductApi,
@@ -498,6 +501,9 @@ async function issuePanel(
     const approvals = model.transitions.filter((t) => t.type !== 'initial' && t.transitionClass === 'approve' && startsFrom(t, statusId));
     if (approvals.length === 0) {
       sod = { canCurrentUserApprove: null, reason: 'No approval is pending in the current status.', priorSubmitters };
+    } else if (!model.users.some((u) => u.accountId === accountId)) {
+      // Only the validator looks a missed person up. This panel reads as the viewer, who usually may not.
+      sod = { canCurrentUserApprove: null, reason: NOT_IN_SCAN, priorSubmitters };
     } else {
       const user = model.users.find((u) => u.accountId === accountId);
       let allowed = false;

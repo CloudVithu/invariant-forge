@@ -171,6 +171,7 @@ describe('every reason is reported', () => {
     expect(r.errorMessage).toContain('rescan FIN');
   });
 
+  let lastPanelCalls: string[] = [];
   async function panel(accountId: string, by: string) {
     const api = mockSite({
       overrides: {
@@ -186,8 +187,21 @@ describe('every reason is reported', () => {
     });
     const store = memory({ [storeKeys.live('FIN')]: await scanSite(), [storeKeys.liveMeta('FIN')]: { scannedAt: '2026-11-20T00:00:00.000Z', digest: 'd' } });
     const handlers = createUiHandlers({ store, api: () => api });
-    return (await handlers.getIssueCompliancePanel({ payload: { issueKey: 'FIN-1' }, accountId, context: {} })) as any;
+    const shown = (await handlers.getIssueCompliancePanel({ payload: { issueKey: 'FIN-1' }, accountId, context: {} })) as any;
+    lastPanelCalls = api.calls.map((c) => c.path);
+    return shown;
   }
+  it('does not give a verdict about a viewer the scan missed', async () => {
+    const r = await panel('acc-stranger', 'acc-dev-1');
+    expect(r.sod).toMatchObject({
+      canCurrentUserApprove: null,
+      reason: 'Your account was not in the last scan, so this panel does not assess it. Where the Invariant validator is on a step, it checks your current access when you try it.',
+    });
+    expect(sodBadge(r.sod).label).toBe('Not assessed');
+    expect(r.sod.priorSubmitters).toHaveLength(1);
+    // The panel reads as the viewer and does not look anybody up.
+    expect(lastPanelCalls.filter((path) => path.startsWith('/rest/api/3/user'))).toEqual([]);
+  });
   it('shows them all in the issue panel too', async () => {
     const r = await panel('acc-con-1', 'acc-con-1');
     expect(r.sod.canCurrentUserApprove).toBe(false);

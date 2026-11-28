@@ -24,6 +24,7 @@ import {
   type RawWorkflow,
 } from './jiraCompiler';
 import { fetchGroupsById, fetchGroupMembers, listGroups, type GroupMember } from './jiraDirectory';
+import { DEFAULT_CONTRACTOR_PATTERN, isAdminGroup, isExternalPerson, matchesOnlyGuest } from './people';
 import { asUserApi, jira, mapLimit, required, route, type ProductApi } from './productApi';
 
 export interface ScanOptions {
@@ -68,11 +69,6 @@ export interface LiveScanResult {
 const MAX_PROJECTS = 25;
 const MAX_GROUPS = 60;
 const MAX_USERS = 2000;
-const DEFAULT_CONTRACTOR_PATTERN = /contractor|vendor|external|partner|outsourc|guest/i;
-/** The words in that pattern which somebody chose on purpose. 'guest' also names Atlassian's own groups. */
-const DELIBERATE_EXTERNAL = /contractor|vendor|external|partner|outsourc/i;
-/** Site and Jira administrator groups, recognised by name. */
-const ADMIN_GROUP = /^(administrators|site-admins|org-admins|system-administrators|jira-(admins|administrators)(-.+)?)$/i;
 const MAX_ADMIN_GROUPS = 10;
 export const SYNTHETIC_USER_ID = 'invariant:any-other-licensed-user';
 const MODELED: PermissionKey[] = ['BROWSE_PROJECTS', 'EDIT_ISSUES', 'TRANSITION_ISSUES', 'ASSIGN_ISSUES'];
@@ -495,10 +491,7 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     options.contractorGroupPattern
       ? []
       : [...users.values()]
-          .filter((u) => {
-            const matched = u.groups.filter((g) => contractorPattern.test(g));
-            return matched.length > 0 && !matched.some((g) => DELIBERATE_EXTERNAL.test(g)) && !customers.has(u.accountId);
-          })
+          .filter((u) => matchesOnlyGuest(u.groups, contractorPattern) && !customers.has(u.accountId))
           .map((u) => u.accountId),
   );
   const guestAdmins = new Set<string>();
@@ -507,7 +500,7 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     // Read only to judge that word: these groups and their other members do not enter the model.
     const names = catalog.groups
       .map((g) => g.name)
-      .filter((name) => ADMIN_GROUP.test(name) && !contractorPattern.test(name))
+      .filter((name) => isAdminGroup(name, contractorPattern))
       .sort()
       .slice(0, MAX_ADMIN_GROUPS);
     for (const { name, members, status } of await mapLimit(names, 4, async (name) => ({ name, ...(await fetchGroupMembers(api, name)) }))) {
@@ -527,7 +520,7 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
 
   for (const u of users.values()) {
     u.groups.sort();
-    const external = customers.has(u.accountId) || (!guestAdmins.has(u.accountId) && u.groups.some((g) => contractorPattern.test(g)));
+    const external = isExternalPerson({ groups: u.groups, customer: customers.has(u.accountId), administrator: guestAdmins.has(u.accountId) }, contractorPattern);
     u.isExternalContractor = external;
     u.clearedForPhiAndFinancials ??= !external;
   }

@@ -4,9 +4,7 @@
 
 Built on Atlassian Forge. The app declares no outside addresses.
 
-*The screenshots on this page were taken before a wording update, so their labels are out of date.*
-
-![A SOX change-control workflow whose Emergency Hold status traps every issue. The lock table shows that no user opens all three locks.](docs/screenshots/sox-deadlock-animator-lock-table.png)
+![A change-control example where Emergency Hold traps work. The diagram shows a way out, but the lock table shows that none of the 12 users can use it.](docs/screenshots/sox-stuck-work-lock-table.png)
 
 ## The problem
 
@@ -40,21 +38,21 @@ The five checks:
 
 ### Suggested fix
 
-![Three repair strategies for the SOX blueprint: naive revocation costs 54 and still fails, greedy costs 6, the exact solver costs 4.](docs/screenshots/sox-minimum-repair-54-vs-6-vs-4.png)
+![Three ways to fix the SOX example: just removing permissions costs 54 and leaves 3 problems, a quick pick costs 6, and the lowest-cost fix costs 4.](docs/screenshots/sox-suggested-fix-54-6-4.png)
 
 Repair cost is a score: a weight for each change, plus a weight for any needed work it would block. On the SOX example, just removing permissions costs 54, blocks three pieces of needed work and still leaves three problems. The lowest-cost fix costs 4 and blocks none. A quick greedy pick costs 6 here, and the same as the lowest-cost fix on the HIPAA and FDA examples.
 
 ### Record of a check
 
-![A record of a fix tested on a copy, with its code and the checks.](docs/screenshots/simulated-repair-unsat-certificate.png)
+![The record of a fix tested on a copy: a record code, five checks that passed, and related controls marked as not reviewed by an auditor.](docs/screenshots/sox-record-after-tested-fix.png)
 
 **Related controls** are listed only when every check matched to them was tested and passed. The matching is our own. No auditor has reviewed it, and it is not a finding of compliance.
 
 ### Approval check on a work item
 
-![The issue panel blocks a submitter from approving their own change and flags an exposed Confluence page.](docs/screenshots/issue-compliance-panel.png)
+![The approval check on a work item blocks the person who submitted it, and shows the reason from the work item history.](docs/screenshots/approval-check-blocked.png)
 
-*These screenshots show the built app running its real resolvers. Example data is invented, and the work item panel reads a mocked Jira site.*
+*All screenshots are from the app installed on a test Jira site, taken on 29 November 2026, with the Jira menus cropped away. The first three use the built-in SOX example, whose people are invented. The first and third are each joined from two screen captures of one page. The last shows a real work item and a test account.*
 
 ## Architecture
 

@@ -3,6 +3,7 @@ import type { VerificationResult } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
 import { call, errorText, hostContext, ResolverError } from '../lib/api';
 import { applyFailure } from '../lib/applyFailure';
+import { scanSavedNotice } from '../lib/verdict';
 import type { ApplyResponse, BootstrapState, DeletedData, PurgeResult, RepairResponse, ScanReport, SourceResult, ValidatorMode, WorkingMeta } from '../lib/contract';
 import { Banner, Working } from '../shared/components';
 import { Animator } from './Animator';
@@ -79,7 +80,7 @@ export function App() {
       setRepairError(null);
       setOutcome(null);
       if (r.enforcement) {
-        setNotice(r.enforcement.savedProjects.length ? `The validator now enforces this scan for ${r.enforcement.savedProjects.join(', ')}.` : (r.enforcement.reason ?? null));
+        setNotice(r.enforcement.savedProjects.length ? scanSavedNotice(r.enforcement.savedProjects) : (r.enforcement.reason ?? null));
         await refreshEnforcement();
       }
     } catch (e) {

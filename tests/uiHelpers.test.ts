@@ -253,7 +253,7 @@ describe('masterVerdict', () => {
     expect(masterVerdict(loadBlueprint('sox'), one)).toMatchObject({ tone: 'violated', headline: 'VIOLATIONS POSSIBLE (1 Counterexample)', conditional: 1 });
   });
   it('reports a proof only when there is a certificate', () => {
-    expect(masterVerdict(loadBlueprint('clean'), verified.clean)).toMatchObject({ tone: 'proven', headline: 'PROVEN COMPLIANT: SHA-256 UNSAT', soundness: 'exact', digest: verified.clean.certificate!.digest });
+    expect(masterVerdict(loadBlueprint('clean'), verified.clean)).toMatchObject({ tone: 'proven', headline: 'NO VIOLATIONS FOUND IN 5 CHECKS', soundness: 'exact', digest: verified.clean.certificate!.digest });
   });
   it('withholds a proof for blocking gaps and for an unfinished search', () => {
     const noCert = { ...verified.clean, certificate: null };
@@ -265,8 +265,8 @@ describe('masterVerdict', () => {
 
 describe('issue panel badges', () => {
   it('names each proof status', () => {
-    const base = { digest: null, soundness: null, violationCount: 0, invariants: [], scannedAt: null, mode: 'enforce-closed' as const };
-    expect(panelProof({ ...base, status: 'PROVEN', digest: 'ab'.repeat(32), soundness: 'exact' })).toMatchObject({ tone: 'proven', label: 'Proven compliant' });
+    const base = { digest: null, soundness: null, violationCount: 0, invariants: [], emptyChecks: [], scannedAt: null, mode: 'enforce-closed' as const };
+    expect(panelProof({ ...base, status: 'PROVEN', digest: 'ab'.repeat(32), soundness: 'exact' })).toMatchObject({ tone: 'proven', label: 'No violations found' });
     expect(panelProof({ ...base, status: 'VIOLATIONS', violationCount: 2 })).toMatchObject({ tone: 'violated', label: '2 violations' });
     expect(panelProof({ ...base, status: 'VIOLATIONS', violationCount: 1 }).label).toBe('1 violation');
     expect(panelProof({ ...base, status: 'NO_LIVE_MODEL' })).toMatchObject({ tone: 'neutral', label: 'Not scanned yet' });

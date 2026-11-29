@@ -215,7 +215,7 @@ describe('resolver surface', () => {
   it('keeps the Phase 1 endpoints working', async () => {
     const { call } = app();
     expect(await call('loadBlueprint', { framework: 'fda' })).toMatchObject({ ok: true, modelId: 'blueprint-fda' });
-    expect(await call('verify')).toMatchObject({ ok: true, compliant: false });
+    expect(await call('verify')).toMatchObject({ ok: true, certified: false });
     expect((await call('trace', { invariant: 'INV-SOD-01' })).traces.length).toBeGreaterThan(0);
     expect(await call('repair')).toMatchObject({ ok: true, status: 'REPAIRED' });
   });
@@ -354,7 +354,7 @@ describe('runMilpRepair and applyMilpRepair', () => {
   it('says there is nothing to apply for a compliant model', async () => {
     const { call } = app();
     await call('selectModelSource', { source: 'clean' });
-    expect(await call('applyMilpRepair')).toMatchObject({ ok: false, error: expect.stringMatching(/already/i) });
+    expect(await call('applyMilpRepair')).toMatchObject({ ok: false, error: expect.stringMatching(/no violations were found.*nothing to apply/i) });
   });
   it('refuses to apply a blueprint to Jira', async () => {
     const { call, store, api } = app();
@@ -523,6 +523,8 @@ describe('getIssueCompliancePanel', () => {
     workflow.transitions[5].actions = [{ ruleKey: 'system:update-field', parameters: { field: 'resolution', value: '', mode: 'replace' } }];
     const r = await panel('acc-apr-1', { site: { workflow, scheme: permissionScheme() } });
     expect(r.certificate).toMatchObject({ status: 'PROVEN', soundness: 'exact', digest: expect.stringMatching(/^[0-9a-f]{64}$/), violationCount: 0 });
+    // This site has nothing confidential, so the panel must not count that check as tested.
+    expect(r.certificate.emptyChecks).toContain('INV-PHI-04');
   });
   it('takes the issue key from the panel context and rejects a malformed one', async () => {
     const setup = app({ overrides: issue('10001') });

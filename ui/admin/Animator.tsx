@@ -3,7 +3,7 @@ import type { VerificationResult, Violation } from '../../src/engine/modelChecke
 import type { GovernanceModel } from '../../src/types/governance';
 import { gatePatterns, whyMissed, type ExitGates } from '../lib/explain';
 import { plural } from '../lib/format';
-import { progressUnproven } from '../lib/verdict';
+import { allClear, progressUnproven } from '../lib/verdict';
 import { followsOneActor, parseStateSummary, registerTimeline, type RegisterKey } from '../lib/stateSummary';
 import { Banner, Icon, Pill } from '../shared/components';
 import { Canvas, Legend } from './Canvas';
@@ -243,10 +243,10 @@ export function Animator({ model, verification, onShowCertificate, onLoadBluepri
             ))}
           </ul>
         ) : verification.certificate && !progressUnproven(verification) ? (
-          <div className="all-proven">
-            <Icon name="shield" size={28} />
-            <p className="all-proven-title">All 5 Invariant Families Mathematically Proven (UNSAT)</p>
-            <p>No sequence of permitted steps, by anyone, breaks one of them.</p>
+          <div className={verification.emptyChecks.length ? 'all-proven all-partial' : 'all-proven'}>
+            <Icon name={verification.emptyChecks.length ? 'alert' : 'shield'} size={28} />
+            <p className="all-proven-title">{allClear(verification).title}</p>
+            <p>{allClear(verification).detail}</p>
             <button type="button" className="button button-primary" onClick={onShowCertificate}>
               Inspect the certificate
             </button>

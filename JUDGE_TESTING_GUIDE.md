@@ -29,7 +29,7 @@ Open **Minimum repair**. The solver runs by itself.
 | Invariant exact 0-1 MILP + CEGAR | **4** | **0** | **0** |
 
 1. In the path matrix, switch between **Invariant** and **Naive revocation** to see which teams lose work.
-2. Press **Simulate patch and re-verify in digital twin**. The verdict turns to `PROVEN COMPLIANT`.
+2. Press **Simulate patch and re-verify in digital twin**. The verdict turns to `NO VIOLATIONS FOUND IN 5 CHECKS`.
 3. Press **Inspect the certificate**. It shows the SHA-256 digest, the properties checked, and that this is a simulation.
 4. **Reset to unpatched baseline** brings the violations back.
 
@@ -69,7 +69,8 @@ Every verdict comes from the same engine the screen uses. The **Certificate and 
 | You see | It means |
 |---|---|
 | `PROOF WITHHELD: INPUT GAPS` | Part of the configuration could not be read. The diagnostics say which part. No certificate is issued. |
-| `SAFETY PROVEN: EXIT NOT GUARANTEED` | No violation was found, but some status, or issue creation, depends on a rule that cannot be decided or on the Invariant validator allowing it. The diagnostics name it. |
+| `NO VIOLATIONS FOUND: 2 OF 5 CHECKS HAD SOMETHING TO TEST` (the numbers vary) | The other checks had nothing to apply to, for example no step recognised as an approval. They are neither passed nor proven. **Certificate and controls** says why for each. |
+| `NO VIOLATIONS FOUND: EXIT NOT GUARANTEED` | No violation was found, but some status, or issue creation, depends on a rule that cannot be decided or on the Invariant validator allowing it. The diagnostics name it. |
 | `PROOF WITHHELD: SEARCH INCOMPLETE` | The workflow is too dense to check in the time Forge allows. Nothing is certified. |
 | A project listed as excluded | It uses a different workflow, permission scheme or security level. Scan it separately. |
 | Confluence pages shown as unverified | The app is not installed on Confluence, or you cannot read those pages. |

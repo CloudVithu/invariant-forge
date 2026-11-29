@@ -89,13 +89,21 @@ export interface VerifySummary {
   ok: true;
   modelId: string;
   title: string;
-  compliant: boolean;
+  /** True when a certificate was issued. It covers only what had something to test: read emptyChecks. */
+  certified: boolean;
+  emptyChecks: VerificationResult['emptyChecks'];
+  /** What the result does and does not establish. Sent with the data, since MCP clients get no other instructions. */
+  scope: string;
   violations: Array<Pick<Violation, 'invariant' | 'title' | 'description' | 'projectKeys' | 'conditional' | 'missedBySyntacticLinter'> & { traceLength: number }>;
   warnings: VerificationResult['warnings'];
   certificate: VerificationResult['certificate'];
   quotientClassCount: number;
   exploredProductStates: number;
 }
+
+const VERIFY_SCOPE =
+  'A certificate means no run of the modeled configuration breaks a check. A check listed in emptyChecks had nothing to test: it is neither passed nor proven. ' +
+  'This is not a finding of compliance with any law or standard.';
 
 export async function verifyAction(store: ModelStore, accountId: string | null, input: { model?: string }): Promise<VerifySummary | Failure> {
   try {
@@ -105,8 +113,10 @@ export async function verifyAction(store: ModelStore, accountId: string | null, 
       ok: true,
       modelId: model.modelId,
       title: model.title,
-      // Without a complete search there is no certificate and hence no claim of compliance.
-      compliant: r.certificate !== null,
+      // Without a complete search there is no certificate.
+      certified: r.certificate !== null,
+      emptyChecks: r.emptyChecks,
+      scope: VERIFY_SCOPE,
       violations: r.violations.map(({ invariant, title, description, projectKeys, conditional, missedBySyntacticLinter, witness }) => ({
         invariant,
         title,
@@ -165,6 +175,8 @@ export interface RepairSummary {
   iterations: number;
   milp: RepairResult['milp'];
   certificate: VerificationResult['certificate'];
+  /** Checks with nothing to test in the model the certificate or final result describes. */
+  emptyChecks: VerificationResult['emptyChecks'];
   blocking: string[];
   /** What the result does and does not establish. Sent with the data, since MCP clients get no other instructions. */
   scope: string;
@@ -173,7 +185,7 @@ export interface RepairSummary {
 
 const REPAIR_SCOPE =
   'These are proposed changes; nothing was changed in Jira or Confluence. A repaired cost is the lowest among the changes the solver offers, not over every possible change. ' +
-  'The proof covers five invariants on the modeled configuration and is not a finding of compliance with any law or standard.';
+  'The proof covers five invariants on the modeled configuration, except any listed in emptyChecks, which had nothing to test. It is not a finding of compliance with any law or standard.';
 
 /** Unfinished comparisons are replaced whole: placeholder zeros would read as measurements. */
 function comparisonOf(r: RepairResult): RepairSummary['comparison'] {
@@ -201,6 +213,7 @@ export async function repairAction(
       iterations: r.iterations.length,
       milp: r.milp,
       certificate: r.finalVerification?.certificate ?? null,
+      emptyChecks: r.finalVerification?.emptyChecks ?? [],
       blocking: r.blocking,
       scope: REPAIR_SCOPE,
       // Comparison metrics are only computed for a proven repair.

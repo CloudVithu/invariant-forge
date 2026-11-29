@@ -91,6 +91,8 @@ export interface PanelCertificate {
   soundness: 'exact' | 'modulo-opaque-rules' | null;
   violationCount: number;
   invariants: string[];
+  /** Checks that had nothing to test in the saved model. */
+  emptyChecks: string[];
   scannedAt: string | null;
   mode: ValidatorMode;
 }

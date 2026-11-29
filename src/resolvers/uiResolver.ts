@@ -286,7 +286,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       const repair = repairWorking(base);
       if (repair.status !== 'REPAIRED') {
         const why =
-          repair.status === 'ALREADY_COMPLIANT' ? 'The model is already compliant; there is nothing to apply.' : `No verified patch: ${repair.status}. ${repair.reason ?? ''}`.trim();
+          repair.status === 'ALREADY_COMPLIANT' ? 'No violations were found in this model; there is nothing to apply.' : `No verified patch: ${repair.status}. ${repair.reason ?? ''}`.trim();
         return fail(why, { appliedLive: false, status: repair.status, blocking: repair.blocking });
       }
       const source = await liveSourceFor(accountId, base);
@@ -478,6 +478,7 @@ async function issuePanel(
     soundness: verification?.certificate?.soundness ?? null,
     violationCount: violations.length,
     invariants: [...new Set(violations.map((v) => v.invariant))],
+    emptyChecks: verification?.emptyChecks.map((e) => e.invariant) ?? [],
     scannedAt: liveMeta?.scannedAt ?? null,
     mode,
   };

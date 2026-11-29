@@ -28,6 +28,12 @@ export const FRAMEWORK_MAP: Array<{ framework: string; control: string; invarian
   { framework: 'ISO 27001 A.9', control: 'Access control (2013 numbering)', invariants: ['INV-ESC-02', 'INV-PHI-04'] },
 ];
 
+/** The control table without the checks that had nothing to test: those are evidence of nothing. */
+export function evidenceFor(result: VerificationResult): typeof FRAMEWORK_MAP {
+  const empty = new Set(result.emptyChecks.map((e) => e.invariant));
+  return FRAMEWORK_MAP.map((f) => ({ ...f, invariants: f.invariants.filter((i) => !empty.has(i)) })).filter((f) => f.invariants.length > 0);
+}
+
 export const EGRESS_STATEMENT = '0 B external egress: the manifest declares no external hosts, and solving runs inside Forge.';
 
 export type CertificateScope = 'blueprint' | 'live-scan' | 'simulated-repair';
@@ -54,9 +60,10 @@ export function certificateDocument(model: GovernanceModel, result: Verification
       transitions: model.transitions.length,
     },
     certificate: result.certificate,
-    checked: INVARIANTS.filter((i) => result.certificate!.checkedInvariants.includes(i.id)),
+    checked: INVARIANTS.filter((i) => result.certificate!.checkedInvariants.includes(i.id) && !result.emptyChecks.some((e) => e.invariant === i.id)),
+    nothingToCheck: result.emptyChecks,
     warnings: result.warnings,
-    supports: FRAMEWORK_MAP,
+    supports: evidenceFor(result),
     egress: EGRESS_STATEMENT,
   };
 }

@@ -358,12 +358,12 @@ describe('what the interface claims when progress is unproven', () => {
     const { result, verdict } = shown(gate(cleanModel(), 'deploy'));
     expect(result.violations).toEqual([]);
     expect(progressUnproven(result)).toBe(true);
-    expect(verdict).toMatchObject({ tone: 'withheld', headline: 'SAFETY PROVEN: EXIT NOT GUARANTEED', digest: result.certificate!.digest, soundness: 'modulo-opaque-rules' });
+    expect(verdict).toMatchObject({ tone: 'withheld', headline: 'NO VIOLATIONS FOUND: EXIT NOT GUARANTEED', digest: result.certificate!.digest, soundness: 'modulo-opaque-rules' });
     expect(verdict.detail).not.toMatch(/five invariants/);
   });
   it('is unchanged when the gate leaves another way out', () => {
     const { result, verdict } = shown(gate(loadBlueprint('clean'), 'approve'));
     expect(progressUnproven(result)).toBe(false);
-    expect(verdict).toMatchObject({ tone: 'proven', headline: 'PROVEN COMPLIANT: SHA-256 UNSAT', soundness: 'exact' });
+    expect(verdict).toMatchObject({ tone: 'proven', headline: 'NO VIOLATIONS FOUND IN 5 CHECKS', soundness: 'exact' });
   });
 });

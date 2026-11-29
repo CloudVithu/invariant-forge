@@ -21,7 +21,7 @@ export interface ApplyOutcome {
 }
 
 const STATUS_TEXT: Record<RepairResult['status'], string> = {
-  ALREADY_COMPLIANT: 'This model already satisfies every invariant. There is nothing to repair.',
+  ALREADY_COMPLIANT: 'No violations were found in this model. There is nothing to repair.',
   REPAIRED: '',
   INFEASIBLE: 'No combination of the available changes removes every violation.',
   ITERATION_LIMIT: 'The solver reached its round limit before a verified repair was found.',

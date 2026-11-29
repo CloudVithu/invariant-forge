@@ -55,7 +55,7 @@ describe('cyclic 25-status, 80-transition workflows', () => {
       expect(r.warnings.map((w) => w.code)).toContain('STATE_LIMIT');
     }
     if (r.certificate) expect(r.violations).toEqual([]);
-    expect(masterVerdict(model, r).tone === 'proven').toBe(r.certificate !== null);
+    expect(masterVerdict(model, r).tone === 'proven').toBe(r.certificate !== null && r.emptyChecks.length === 0);
   });
 
   it.each(SEEDS)('seed %i: repair stops at its budget and claims nothing it did not prove', (seed) => {
@@ -216,7 +216,7 @@ describe('service entry points under load', () => {
   it('Rovo actions answer in time and claim no compliance from an unfinished search', async () => {
     const v = await clocked(() => verifyAction(memory(), 'u', {}));
     expect(v.ms).toBeLessThan(15_000);
-    expect(v.value).toMatchObject({ ok: true, compliant: false });
+    expect(v.value).toMatchObject({ ok: true, certified: false });
     expect((await clocked(() => traceAction(memory(), 'u', {}))).ms).toBeLessThan(15_000);
     expect((await clocked(() => repairAction(memory(), 'u', {}))).ms).toBeLessThan(12_000 + SLACK_MS);
   });

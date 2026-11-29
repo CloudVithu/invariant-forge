@@ -18,17 +18,18 @@ describe('proof actions', () => {
   it('loads a blueprint as the caller\'s own working model, then verifies it by default', async () => {
     const store = memoryStore();
     expect(await loadBlueprintAction(store, 'u1', { framework: 'HIPAA' })).toMatchObject({ ok: true, modelId: 'blueprint-hipaa' });
-    expect(await verifyAction(store, 'u1', {})).toMatchObject({ ok: true, modelId: 'blueprint-hipaa', compliant: false });
+    expect(await verifyAction(store, 'u1', {})).toMatchObject({ ok: true, modelId: 'blueprint-hipaa', certified: false });
     expect(await verifyAction(store, 'u2', {})).toMatchObject({ ok: false, error: expect.stringContaining('No working model') });
   });
   it('verifies a named blueprint without any stored model or account', async () => {
     const r = await verifyAction(memoryStore(), null, { model: 'sox' });
-    expect(r).toMatchObject({ ok: true, compliant: false, certificate: null });
+    expect(r).toMatchObject({ ok: true, certified: false, certificate: null });
     if (r.ok) expect(r.violations.length).toBeGreaterThan(4);
   });
   it('returns the certificate for a clean model', async () => {
     const r = await verifyAction(memoryStore({ 'working-model:u1': cleanModel() }), 'u1', { model: 'working' });
-    expect(r).toMatchObject({ ok: true, compliant: true, certificate: { verdict: 'UNSAT', soundness: 'exact' } });
+    // This fixture has nothing confidential, so that check had nothing to test.
+    expect(r).toMatchObject({ ok: true, certified: true, emptyChecks: [{ invariant: 'INV-PHI-04' }], certificate: { verdict: 'UNSAT', soundness: 'exact' } });
   });
   it('rejects unknown model and framework names instead of guessing', async () => {
     expect(await verifyAction(memoryStore(), 'u1', { model: 'gdpr' })).toMatchObject({ ok: false });

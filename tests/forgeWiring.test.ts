@@ -48,7 +48,7 @@ describe('src/index.ts', () => {
   it('serves Rovo actions for both agent and MCP style contexts', async () => {
     const { blueprintAction, verifyAction } = await import('../src/index');
     expect(await blueprintAction({ framework: 'clean' }, { accountId: 'mcp-user' })).toMatchObject({ ok: true });
-    expect(await verifyAction({}, { principal: { accountId: 'mcp-user' } })).toMatchObject({ ok: true, compliant: true });
+    expect(await verifyAction({}, { principal: { accountId: 'mcp-user' } })).toMatchObject({ ok: true, certified: true });
   });
   it('fails closed in the validator and reads the actor from the invocation context', async () => {
     const { validatorHandler } = await import('../src/index');

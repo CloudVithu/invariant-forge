@@ -288,6 +288,13 @@
   line-height: 22px;
   color: var(--emerald-ink);
 }
+.all-partial {
+  background: var(--amber-bg);
+}
+.all-partial > .icon,
+.all-partial .all-proven-title {
+  color: var(--amber-ink);
+}
 .findings .banner {
   margin: 0 8px;
 }

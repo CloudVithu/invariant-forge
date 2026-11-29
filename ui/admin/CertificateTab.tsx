@@ -2,10 +2,10 @@ import { useState } from 'react';
 import type { VerificationResult } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
 import { call, errorText } from '../lib/api';
-import { certificateDocument, certificateScope, EGRESS_STATEMENT, FRAMEWORK_MAP, INVARIANTS } from '../lib/certificate';
+import { certificateDocument, certificateScope, EGRESS_STATEMENT, evidenceFor, INVARIANTS } from '../lib/certificate';
 import type { DeletedData, ProjectEnforcement, PurgeResult, ScanReport, SeedResult, ValidatorMode, WorkingMeta } from '../lib/contract';
 import { purgeConsequence } from '../lib/privacy';
-import { masterVerdict, progressUnproven } from '../lib/verdict';
+import { checkResult, masterVerdict } from '../lib/verdict';
 import { Banner, Choice, CopyButton, Icon, Json, Pill, Working } from '../shared/components';
 
 const SCOPE = {
@@ -18,7 +18,6 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
   const verdict = masterVerdict(model, verification);
   const { certificate } = verification;
   const document = certificateDocument(model, verification, origin, new Date().toISOString());
-  const failing = new Map(INVARIANTS.map((i) => [i.id, verification.violations.filter((v) => v.invariant === i.id).length]));
   return (
     <section className={`card certificate certificate-${verdict.tone}`} aria-labelledby="certificate-title">
       <div className="certificate-head">
@@ -60,9 +59,7 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
           </thead>
           <tbody>
             {INVARIANTS.map((i) => {
-              const n = failing.get(i.id)!;
-              // Deadlock freedom is the one property a certificate can be issued without establishing.
-              const unproven = n === 0 && i.id === 'INV-DLK-03' && certificate !== null && progressUnproven(verification);
+              const outcome = checkResult(i.id, verification);
               return (
                 <tr key={i.id}>
                   <th scope="row">
@@ -77,9 +74,10 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
                     ))}
                   </td>
                   <td>
-                    <Pill tone={n ? 'violated' : unproven ? 'withheld' : certificate ? 'proven' : verification.violations.length && verification.complete ? 'neutral' : 'withheld'} icon>
-                      {n ? `${n} found` : unproven ? 'Not proven' : certificate ? 'Proven' : verification.complete ? 'None found' : 'Not finished'}
+                    <Pill tone={outcome.tone} icon>
+                      {outcome.label}
                     </Pill>
+                    {outcome.reason && <p className="hint">{outcome.reason}</p>}
                   </td>
                 </tr>
               );
@@ -89,7 +87,7 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
       </div>
       <h3>Control evidence</h3>
       <ul className="frameworks">
-        {FRAMEWORK_MAP.map((f) => (
+        {evidenceFor(verification).map((f) => (
           <li key={f.framework}>
             <strong>{f.framework}</strong>
             <span>{f.control}</span>

@@ -394,7 +394,7 @@ function previewOperation(model: GovernanceModel, knob: CandidateKnob, source: L
         method: 'POST',
         path: route`/rest/api/3/workflows/update`.value,
         body: diff,
-        note: 'Part of one atomic workflow update containing every workflow change in this patch.',
+        note: 'All the workflow changes in this fix are sent to Jira together, as one update.',
       };
     }
   }

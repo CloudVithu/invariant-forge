@@ -189,6 +189,13 @@ function rawGroupIds(workflow: RawWorkflow): string[] {
 }
 
 /** Required paths are what each team can do today; contractor approval and deployment are never required. */
+/** The default pattern is a plain list of words, so it can be read out as one. Any other is shown as written. */
+function namesMatching(pattern: RegExp): string {
+  if (pattern !== DEFAULT_CONTRACTOR_PATTERN) return `matching /${pattern.source}/`;
+  const words = pattern.source.split('|').map((w) => `"${w}"`);
+  return `containing ${words.slice(0, -1).join(', ')} or ${words.at(-1)}`;
+}
+
 function deriveRequiredPaths(model: GovernanceModel, projectKey: string, contractor: RegExp): RequiredAuthorizedPath[] {
   const found = new Map<string, RequiredAuthorizedPath>();
   const consider = (archetypeGroup: string, fromStatusId: string, toStatusId: string, weight: number) => {
@@ -575,7 +582,7 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
   }
   if (guestAdmins.size > 0) {
     warnings.push(
-      `${guestAdmins.size} account(s) in guest-named groups are also in an administrator group (${[...adminGroupsUsed].sort().join(', ')}), so they are not treated as external or uncleared. Administrator groups are recognised by name: review this before relying on INV-ESC-02 or INV-PHI-04.`,
+      `${guestAdmins.size} account(s) in guest-named groups are also in an administrator group (${[...adminGroupsUsed].sort().join(', ')}), so they are not treated as external or uncleared. Administrator groups are recognised by name: please check this before relying on the external-person and confidentiality checks.`,
     );
   }
 
@@ -594,14 +601,14 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
       isExternalContractor: false,
       clearedForPhiAndFinancials: false,
     });
-    warnings.push('Some access is open to every licensed user. "Any other licensed user" stands for people in none of the analyzed groups.');
+    warnings.push('Some access is open to every licensed user. "Any other licensed user" stands for people in none of the groups the app read.');
   }
   if (users.size > MAX_USERS) gap('TOO_MANY_USERS', `More than ${MAX_USERS} users are in scope.`, true);
   warnings.push(
-    `Contractor and clearance status are inferred from group names matching /${contractorPattern.source}/ and portal-only accounts. Review them before relying on INV-ESC-02 or INV-PHI-04.`,
+    `Who counts as external, and so not cleared for confidential data, is guessed from group names ${namesMatching(contractorPattern)}, and from portal-only accounts. Please check this before relying on the external-person and confidentiality checks.`,
   );
-  warnings.push('Transition classes (submit, approve, deploy, ...) are inferred from transition names. Review the classifications below.');
-  warnings.push('Required access paths are derived from what teams can do today; privileged contractor access is not treated as required.');
+  warnings.push('What each transition does (submit, approve, deploy and so on) is guessed from its name. Please review the list below.');
+  warnings.push('Needed work is taken from what groups can do today: transitions limited to a group, and editing. A fix tries to keep it. Editing, approving and deploying by groups with external-looking names is not counted as needed.');
 
   const customFields = new Set(
     [...holders.filter((h) => h.type === 'userCustomField').map((h) => h.parameter ?? ''), ...rawUserFields(workflow)].filter(Boolean),

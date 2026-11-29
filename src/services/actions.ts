@@ -91,6 +91,8 @@ export interface VerifySummary {
   title: string;
   /** True when a certificate was issued. It covers only what had something to test: read emptyChecks. */
   certified: boolean;
+  /** The certificate digest, or NO_RECORD_CODE. */
+  recordCode: string;
   emptyChecks: VerificationResult['emptyChecks'];
   assumedChecks: VerificationResult['assumedChecks'];
   /** What the result does and does not establish. Sent with the data, since MCP clients get no other instructions. */
@@ -102,9 +104,14 @@ export interface VerifySummary {
   exploredProductStates: number;
 }
 
-const VERIFY_SCOPE =
-  'The certificate field is a record of the search: no run of the modeled configuration breaks a check. A check listed in emptyChecks had nothing to test, and one listed in assumedChecks rests on an assumption: neither is passed or proven. ' +
-  'This is not a finding of compliance with any law or standard.';
+/** Sent in place of a code. Seen live: given only an empty field, an agent wrote a code of its own. */
+export const NO_RECORD_CODE = 'No record code exists for this result. Do not make one up. One is made only when a complete check finds no problems.';
+
+const NOT_PASSED = 'A check listed in emptyChecks had nothing to test, and one listed in assumedChecks rests on an assumption: neither is passed or proven. ';
+const NOT_A_FINDING = 'This is not a finding of compliance with any law or standard.';
+/** What the note says depends on the result: it must never describe a record that does not exist. */
+const verifyScope = (certified: boolean) =>
+  (certified ? 'The recordCode field records this search: no run of the modeled configuration breaks a check. ' : `${NO_RECORD_CODE} `) + NOT_PASSED + NOT_A_FINDING;
 
 export async function verifyAction(store: ModelStore, accountId: string | null, input: { model?: string }): Promise<VerifySummary | Failure> {
   try {
@@ -116,9 +123,10 @@ export async function verifyAction(store: ModelStore, accountId: string | null, 
       title: model.title,
       // Without a complete search there is no certificate.
       certified: r.certificate !== null,
+      recordCode: r.certificate?.digest ?? NO_RECORD_CODE,
       emptyChecks: r.emptyChecks,
       assumedChecks: r.assumedChecks,
-      scope: VERIFY_SCOPE,
+      scope: verifyScope(r.certificate !== null),
       violations: r.violations.map(({ invariant, title, description, projectKeys, conditional, missedBySyntacticLinter, witness }) => ({
         invariant,
         title,
@@ -177,6 +185,8 @@ export interface RepairSummary {
   iterations: number;
   milp: RepairResult['milp'];
   certificate: VerificationResult['certificate'];
+  /** The digest for the proposed fix, or NO_RECORD_CODE. */
+  recordCode: string;
   /** Checks with nothing to test, or resting on an assumption, in the model the certificate or final result describes. */
   emptyChecks: VerificationResult['emptyChecks'];
   assumedChecks: VerificationResult['assumedChecks'];
@@ -187,7 +197,7 @@ export interface RepairSummary {
 }
 
 const REPAIR_SCOPE =
-  'These are proposed changes; nothing was changed in Jira or Confluence. A repaired cost is the lowest among the changes the solver offers, not over every possible change. ' +
+  'These are proposed changes; nothing was changed in Jira or Confluence. A record code in this result belongs to the proposed fix, which has not been applied. A repaired cost is the lowest among the changes the solver offers, not over every possible change. ' +
   'The check covers five invariants on the modeled configuration, except any listed in emptyChecks, which had nothing to test, or in assumedChecks, which rest on an assumption. It is not a finding of compliance with any law or standard.';
 
 /** Unfinished comparisons are replaced whole: placeholder zeros would read as measurements. */
@@ -216,6 +226,7 @@ export async function repairAction(
       iterations: r.iterations.length,
       milp: r.milp,
       certificate: r.finalVerification?.certificate ?? null,
+      recordCode: r.finalVerification?.certificate?.digest ?? NO_RECORD_CODE,
       emptyChecks: r.finalVerification?.emptyChecks ?? [],
       assumedChecks: r.finalVerification?.assumedChecks ?? [],
       blocking: r.blocking,

@@ -76,7 +76,7 @@ export function evidenceNotShown(model: GovernanceModel, result: VerificationRes
   }));
 }
 
-export const EGRESS_STATEMENT = '0 B external egress: the manifest declares no external hosts, and solving runs inside Forge.';
+export const EGRESS_STATEMENT = 'The app declares no outside addresses, and the checking runs inside Atlassian Forge.';
 
 export type CertificateScope = 'blueprint' | 'live-scan' | 'simulated-repair';
 

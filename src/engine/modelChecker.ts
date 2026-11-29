@@ -757,7 +757,7 @@ function restsOnUnreadStep(model: GovernanceModel, kind: ViolationGoal['kind'], 
 /** What stands between these transitions and certain progress, naming the gate only where it is one. */
 function whyUnproven(model: GovernanceModel, transitions: WorkflowTransitionSpec[]): string {
   const rule = 'a rule that cannot be decided';
-  const gate = 'the Invariant gate letting it through';
+  const gate = 'the Invariant approval gate letting it through';
   if (!transitions.some(carriesRuntimeGate)) return `may depend on ${rule}`;
   const undecided = transitions.some((t) =>
     [t.conditions, ...(t.validators ?? [])].some((node) => {
@@ -776,7 +776,7 @@ function runtimeGateNote(model: GovernanceModel): string | null {
   if (gated.length === 0) return null;
   const names = (list: WorkflowTransitionSpec[]) => list.map((t) => `"${t.name}"`).join(', ');
   const parts = [
-    `The Invariant approval gate is on ${names(gated)}. When looking for violations it is assumed to let everything through; when checking that every status has a way out it is never relied on.`,
+    `The Invariant approval gate is on ${names(gated)}. The search for problems does not count on the gate to stop anything. The check that work can always move on does not count on the gate to let anybody through.`,
   ];
   const disabled = gated.filter((t) => (t.validators ?? []).some((v) => v.kind === 'rule' && v.ruleKey === 'invariant:self-validator' && v.parameters.disabled === 'true'));
   if (disabled.length) parts.push(`Jira reports it as disabled on ${names(disabled)}.`);

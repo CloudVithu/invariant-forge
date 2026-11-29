@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from 'react';
 import type { VerificationResult, Violation } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
-import { gatePatterns, whyMissed, type ExitGates } from '../lib/explain';
+import { exampleOfGroup, gatePatterns, whyMissed, type ExitGates } from '../lib/explain';
 import { plural } from '../lib/format';
 import { allClear, progressUnproven, testedCount } from '../lib/verdict';
 import { followsOneActor, parseStateSummary, registerTimeline, type RegisterKey } from '../lib/stateSummary';
@@ -227,7 +227,7 @@ export function Animator({ model, verification, onShowCertificate, onLoadBluepri
                   <span className="finding-title">{v.title}</span>
                   {v.subject.archetypeId && (
                     <span className="finding-who">
-                      {model.users.find((u) => u.accountId === v.replay?.candidate)?.displayName} <span className="chip">{v.subject.archetypeId}</span>
+                      {exampleOfGroup(model, v)} <span className="chip">{v.subject.archetypeId}</span>
                     </span>
                   )}
                   <span className="finding-meta">

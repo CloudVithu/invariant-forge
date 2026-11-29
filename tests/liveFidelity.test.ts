@@ -220,12 +220,12 @@ describe('what an unproven-progress warning blames', () => {
   });
 
   it('blames only the gate when every rule can be decided', () => {
-    expect(warning(soleExit(inGroup('devs'), true))).toContain('may depend on the Invariant gate letting it through, so');
+    expect(warning(soleExit(inGroup('devs'), true))).toContain('may depend on the Invariant approval gate letting it through, so');
     expect(warning(soleExit(inGroup('devs'), true))).not.toContain('cannot be decided');
   });
 
   it('names both when both are present', () => {
-    expect(warning(soleExit(opaque, true))).toContain('a rule that cannot be decided, or on the Invariant gate letting it through');
+    expect(warning(soleExit(opaque, true))).toContain('a rule that cannot be decided, or on the Invariant approval gate letting it through');
   });
 
   it('judges creation by the create transitions, not by a gate elsewhere', () => {

@@ -1,6 +1,7 @@
 import { GATE_CLAUSE_PREFIX, Tri, evalCondition, evalTransition, holdsPermission, securityConfigured, startsFrom, type Facts } from '../../src/engine/guardEval';
 import type { Violation } from '../../src/engine/modelChecker';
-import type { GovernanceModel } from '../../src/types/governance';
+import { buildQuotient } from '../../src/engine/quotient';
+import { STAND_IN_ACCOUNT_ID, type GovernanceModel } from '../../src/types/governance';
 import { replayPath } from './trace';
 
 export interface GateUser {
@@ -79,6 +80,25 @@ export function gatePatterns(gates: ExitGates): Array<Pick<GateUser, 'override' 
   }
   const score = (p: { override: boolean; guard: boolean }) => Number(p.override) * 2 + Number(p.guard);
   return [...patterns.values()].sort((a, b) => score(b) - score(a) || a.names.length - b.names.length);
+}
+
+/**
+ * A problem about a person is found once for everybody with the same relevant access, and shows one of
+ * their names. Says so, so that the name is not read as the only account concerned.
+ */
+export function exampleOfGroup(model: GovernanceModel, v: Violation): string | null {
+  const candidate = v.replay?.candidate;
+  const named = v.subject.archetypeId ? model.users.find((u) => u.accountId === candidate) : undefined;
+  if (!named) return null;
+  const quotient = buildQuotient(model);
+  const group = quotient.archetypeOf(named.accountId)?.id;
+  const others = model.users.filter((u) => u.accountId !== named.accountId && quotient.archetypeOf(u.accountId)?.id === group);
+  if (others.length === 0) return named.displayName;
+  const standIn = others.some((u) => u.accountId === STAND_IN_ACCOUNT_ID);
+  const people = others.length - (standIn ? 1 : 0);
+  const count = people === 0 ? '' : `${people} ${people === 1 ? 'other' : 'others'}`;
+  const who = standIn ? (count ? `${count} and other licensed users` : 'Other licensed users') : count;
+  return `Example: ${named.displayName}. ${who} ${!standIn && people === 1 ? 'has' : 'have'} the same access.`;
 }
 
 export interface Explanation {

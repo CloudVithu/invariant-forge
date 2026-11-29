@@ -184,6 +184,7 @@ Up to 29 November 2026, on a development install and on a second site installed 
 - live scans of company-managed spaces and one team-managed space;
 - the approval gate in audit-open and in enforce-closed, including a blocked self-approval and an approval by a second account;
 - the work item panel, and reading one linked Confluence page;
+- with an earlier version, the approval gate judging one person who was missing from the last scan;
 - deleting your own data, purging a saved check, and one weekly privacy report;
 - Rovo, on the development site only.
 

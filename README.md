@@ -1,48 +1,60 @@
 # Invariant
 
-**A formal verifier for Jira governance.** Invariant checks workflows, permissions, issue security and linked Confluence pages together. It shows the exact run that breaks a control, and computes the cheapest fix it can prove.
+**Find the hidden path through a Jira workflow.** Invariant checks workflows, permissions, issue security and linked Confluence pages together. It shows the steps that lead to each problem, suggests a low-cost fix and checks that fix again.
 
-Built on Atlassian Forge. No external network calls.
+Built on Atlassian Forge. The app declares no outside addresses.
+
+*The screenshots on this page were taken before a wording update, so their labels are out of date.*
 
 ![A SOX change-control workflow whose Emergency Hold status traps every issue. The lock table shows that no user opens all three locks.](docs/screenshots/sox-deadlock-animator-lock-table.png)
 
 ## The problem
 
-Regulated teams review workflow rules, permission schemes and page restrictions one at a time. Each can look correct while their combination is not:
+Teams review workflow rules, permission schemes and page restrictions one at a time. Each can look correct while their combination is not:
 
-- a contractor edits a picker field, and that field later makes them an approver;
-- a status lets only one group out, while its only exit accepts a different group, so every issue that enters is stuck;
-- a post function quietly clears the security level that protects health information.
+- a contractor edits a user field, and that field later makes them an approver;
+- a status lets only one group out, while its only exit accepts a different group, so every work item that enters is stuck;
+- a step quietly removes the security level that protects health information.
 
-Single-step permission checks and dead-end lints pass all three.
+Reading the settings one at a time can miss all three.
 
 ## What it does
 
 | | |
 |---|---|
-| **Find** | Explores every reachable combination of status, people fields, resolution and security, and returns the shortest run that breaks an invariant |
-| **Explain** | Plays that run on the workflow, with the permission that allowed each step and the state after it |
-| **Fix** | Solves an exact 0-1 program for the cheapest set of changes, then verifies the patched model again |
-| **Certify** | Issues a SHA-256 certificate only when a complete search found no violation |
-| **Enforce** | Checks each transition at run time, including whether this person already submitted this issue |
+| **Find** | Explores the reachable combinations of status, people fields, resolution and security, and returns a short run of steps for each problem |
+| **Explain** | Plays those steps on the workflow, with the permission that allowed each one and the state after it |
+| **Fix** | Finds the lowest-cost set among the changes it offers, then checks the changed settings again |
+| **Record** | Makes a SHA-256 record code only when a complete check finds no problem, and lists any check that had nothing to test |
+| **Block** | On transitions where you add its approval gate, stops people approving work the history shows they submitted, and applies problems the last scan found for them |
 
-Five invariant families: segregation of duties (`INV-SOD-01`), contractor escalation (`INV-ESC-02`), deadlock (`INV-DLK-03`), confidentiality (`INV-PHI-04`) and resolution integrity (`INV-INT-05`).
+The five checks:
 
-### Minimum repair
+| Check | What it means | ID |
+|---|---|---|
+| Segregation of duties | Nobody can both submit and approve the same item | `INV-SOD-01` |
+| No contractor escalation | Nobody identified as external can approve or deploy | `INV-ESC-02` |
+| Deadlock freedom | Work cannot get stuck, and somebody can create it | `INV-DLK-03` |
+| Confidentiality | Confidential items and their linked pages stay with cleared people | `INV-PHI-04` |
+| Resolution integrity | Done items have a resolution, and unfinished items do not | `INV-INT-05` |
+
+### Suggested fix
 
 ![Three repair strategies for the SOX blueprint: naive revocation costs 54 and still fails, greedy costs 6, the exact solver costs 4.](docs/screenshots/sox-minimum-repair-54-vs-6-vs-4.png)
 
-Cost counts each edit plus the required work it breaks. On the SOX blueprint, naive revocation costs 54, breaks three required paths and still leaves three violations. The exact solver costs 4 and breaks none. Greedy finds 6 here, and ties with the exact solver on the HIPAA and FDA blueprints.
+Repair cost is a score: a weight for each change, plus a weight for any needed work it would block. On the SOX example, just removing permissions costs 54, blocks three pieces of needed work and still leaves three problems. The lowest-cost fix costs 4 and blocks none. A quick greedy pick costs 6 here, and the same as the lowest-cost fix on the HIPAA and FDA examples.
 
-### Proof certificate
+### Record of a check
 
-![A certificate for a simulated repair, with its digest and the properties checked.](docs/screenshots/simulated-repair-unsat-certificate.png)
+![A record of a fix tested on a copy, with its code and the checks.](docs/screenshots/simulated-repair-unsat-certificate.png)
 
-### Issue panel
+**Related controls** are listed only when every check matched to them was tested and passed. The matching is our own. No auditor has reviewed it, and it is not a finding of compliance.
+
+### Approval check on a work item
 
 ![The issue panel blocks a submitter from approving their own change and flags an exposed Confluence page.](docs/screenshots/issue-compliance-panel.png)
 
-*Screenshots show the built app running its real resolvers. Blueprint data is synthetic, and the issue panel reads a mocked Jira site.*
+*These screenshots show the built app running its real resolvers. Example data is invented, and the work item panel reads a mocked Jira site.*
 
 ## Architecture
 
@@ -50,15 +62,15 @@ Cost counts each edit plus the required work it breaks. On the SOX blueprint, na
 flowchart LR
   subgraph Surfaces
     A[Admin and project pages]
-    P[Issue panel]
+    P[Approval check panel]
     R[Rovo agent]
     M[MCP server]
-    V[Workflow validator]
+    V[Approval gate]
     T[Weekly privacy trigger]
   end
   subgraph Forge functions
     U[UI resolvers]
-    S[Proof actions]
+    S[Check actions]
     G[Transition gate]
     L[Privacy lifecycle]
     E[Engine: quotient, checker, MILP, CEGAR]
@@ -89,12 +101,12 @@ flowchart LR
 | `src/engine/` | Quotient, three-valued guards, model checker, MILP solver, repair loop |
 | `src/adapters/` | Reads Jira and Confluence into a model; turns a repair into workflow updates |
 | `src/services/` | Rovo and MCP actions, transition gate, change-history analysis, storage, personal data lifecycle |
-| `src/blueprints/` | SOX, HIPAA, FDA and compliant reference models |
+| `src/blueprints/` | SOX, HIPAA, FDA and clean example models |
 | `ui/` | Admin workbench and issue panel |
 
 ## The mathematics
 
-**Bisimulation quotient `U/~`.** Give each user a signature: the groups, (project, role) pairs and accounts the model names that apply to them, plus the contractor and clearance flags. Users with equal signatures are interchangeable: swapping them in any run gives another valid run. One class needs only a few representatives. The SOX blueprint's 12 users form 6 classes.
+**Bisimulation quotient `U/~`.** Give each user a signature: the groups, (project, role) pairs and accounts the model names that apply to them, plus the contractor and clearance flags. App accounts and people listed only as readers of a linked page are marked apart. Users with equal signatures are interchangeable: swapping them in any run gives another valid run. One class needs only a few representatives. The SOX blueprint's 12 users form 6 classes.
 
 **Product automaton `M = W × P × S`.** Workflow, permissions and security are explored together, for one candidate user `u` per class:
 
@@ -105,7 +117,7 @@ state = (status, assignee, approver, reporter, resolution set, security active,
 
 Guards take **Kleene** values in {false, unknown, true}, where *all* is min and *any* is max. An unknown rule counts as possibly true when searching for violations and as not true when proving that somebody can always leave a status. Safety is over-approximated, and progress is never assumed. A chain of steps inside a status proves no more than its weakest step.
 
-**The app's own validator** is read asymmetrically. The runtime gate blocks what this model proves wrong, so it cannot also be an input to that proof: when searching for violations it lets everything through, and findings behind it stay definite. At run time it can still refuse (no saved model, unknown actor, or your own submission), so it never counts as a guaranteed way out. A status whose only exits carry it makes the certificate `modulo-opaque-rules`; one with an ungated exit, such as *Reject*, stays `exact`. Another app's validator remains unknown.
+**The app's own approval gate** is read asymmetrically. The gate blocks what this model finds wrong, so it cannot also be an input to that search: when searching for violations it lets everything through, and findings behind it stay definite. At run time it can still refuse (no saved check, a person whose access cannot be established, or your own submission), so it never counts as a guaranteed way out. A status whose only exits carry it makes the result `modulo-opaque-rules`; one with an ungated exit, such as *Reject*, stays `exact`. Another app's validator remains unknown.
 
 | Invariant | Property |
 |---|---|
@@ -129,13 +141,14 @@ Depth-first **branch and bound** prunes with the larger of two lower bounds: a d
 
 **CEGAR.** Solve, apply, verify. Every violation that remains becomes a new constraint that every violation-free choice satisfies, so each program is a relaxation of the true problem. The first optimum that verifies is therefore a minimum-cost repair over the changes offered.
 
-**Certificate.** SHA-256 over the canonical model, the invariants, the class count and the explored-state count. It ties a verdict to an exact configuration. It is a fingerprint to reproduce by running the checker again, not a standalone proof object.
+**Record code.** In the code and exports this is the certificate digest: SHA-256 over the canonical model, the invariants, the class count and the explored-state count. It ties a verdict to an exact configuration. It is a fingerprint to reproduce by running the checker again, not a standalone proof object.
 
 ## Privacy and permissions
 
 - **Seven scopes**, with no Confluence write access and no organization-admin access. A test fails if a REST call is uncovered or a scope could be removed.
-- **Weekly erasure cycle.** Stored account IDs are reported to Atlassian with `privacy.reportPersonalData`. Closed accounts are erased from stored data, and out-of-date names are removed.
-- **Self-service deletion.** Anyone can delete their own working data. An administrator can purge a project's enforced model.
+- **No outside addresses.** The manifest declares none. On 29 November 2026, `forge eligibility` reported the production version as eligible for Runs on Atlassian.
+- **Weekly erasure cycle.** Stored account IDs are reported to Atlassian with `privacy.reportPersonalData`. The code erases closed accounts from stored data and removes out-of-date names.
+- **Self-service deletion.** Anyone can delete their own working data. An administrator can purge a project's saved check.
 
 Details and open items: [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md).
 
@@ -157,24 +170,38 @@ The tests include randomized comparison of the quotient against brute force, del
 
 ## Codegeist 2026
 
-| Category or bonus | What qualifies |
+| Category or bonus | What it rests on |
 |---|---|
-| **Apps for Specialized Industries** | SOX, HIPAA and FDA 21 CFR Part 11 controls in finance, healthcare and life sciences |
-| **Best Rovo agents** | `rovo:agent` with four deterministic actions; the agent may not state a verdict an action did not return |
-| **Best app with Atlassian MCP** | `rovo:mcp` server exposing the same four tools |
-| **Best Marketplace published app** | **Not yet published.** Needs an approved listing; see the open items in [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md#9-open-items-before-a-marketplace-listing) |
+| **Apps for Specialized Industries** | Checks for change control in finance, healthcare and life sciences, with SOX, HIPAA and FDA 21 CFR Part 11 examples. Not compliance certification |
+| **Best Rovo agents** | `rovo:agent` with four actions backed by the app's own engine. The agent is instructed to report only what they return |
+| **Best app with Atlassian MCP** | `rovo:mcp` server with the same four tools. **Not yet tested on a real site** |
+
+## What has been tried on real Jira
+
+Up to 29 November 2026, on a development install and on a second site installed through a sharing link:
+
+- the built-in examples, a suggested fix tested on a copy, and the record code;
+- live scans of company-managed spaces and one team-managed space;
+- the approval gate in audit-open and in enforce-closed, including a blocked self-approval and an approval by a second account;
+- the work item panel, and reading one linked Confluence page;
+- deleting your own data, purging a saved check, and one weekly privacy report;
+- Rovo, on the development site only.
+
+**Not tried on real Jira:** MCP; applying a workflow change from the app; creating an example workflow from the app; blocking a person identified as external; a confidential item with a linked Confluence page; and erasing a closed account.
 
 ## Limits
 
-- **Not yet run on a live site.** The app is registered with Forge but not deployed.
-- **Live scans infer** contractor status, clearance, transition types and required work from names and current access. Review them before relying on a result.
-- **One configuration at a time.** Projects are proved together only if they share a workflow, permission scheme and security level. Only the default workflow and one security level are analyzed.
-- **Third-party and some native rules cannot be decided,** including Jira's own separation-of-duties rule. They are treated as unknown, and the certificate says `modulo-opaque-rules`.
-- **Very dense workflows may not finish** within Forge's time limit. The result then says so and certifies nothing.
-- **Validator identity.** Atlassian does not document whether validators learn who is acting. Start in audit-open mode.
-- **Recognizing the validator** relies on the rule format in Atlassian's Workflows v2 documentation. It has not been checked against a live scan.
-- **Do not put the validator on the Create transition.** In enforce-closed it blocks every issue creation.
-- A certificate is evidence for a control, not a certification of compliance.
+- **Rovo's answers are written by AI and can be wrong.** In one test it made up a record code. The app now says plainly when none exists, and the three tests that followed were correct. That does not guarantee later answers. Compare it with the app.
+- **Live scans infer** who is external, who is cleared, what each transition does (from its name) and which work is needed. Review them before relying on a result.
+- **One configuration at a time.** Projects are checked together only if they share a workflow, permission scheme and security level. Only the default workflow and one security level are analyzed.
+- **Large sites.** A scan lists at most the first 25 projects, and applying a workflow change is refused where not all were listed. At most 100 single accounts are looked up for their type.
+- **App automations are not checked.** App accounts count when checking whether work can move, but are not reported as people who could break a rule.
+- **Third-party and some native rules cannot be decided,** including Jira's own separation-of-duties rule. They are treated as unknown, and the result is marked `modulo-opaque-rules`.
+- **Very large workflows may not finish** within Forge's time limit. The result then says so and certifies nothing.
+- **The approval gate** judges people in the last scan from what that scan read, so scan again after changing permissions, groups, roles or a workflow. See [SECURITY_AND_PRIVACY.md](SECURITY_AND_PRIVACY.md#6-acting-as-the-app).
+- **Do not put the gate on the Create transition.** In enforce-closed it blocks every new work item.
+- **A listed control is not a certification of compliance.**
+- Times in the gate's messages are in UTC.
 
 ## More
 

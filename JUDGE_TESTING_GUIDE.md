@@ -1,77 +1,141 @@
 # Judge testing guide
 
-Invariant proves whether a Jira workflow and its permissions can be abused, shows the exact run that abuses them, and computes the cheapest verified fix.
+Invariant checks a Jira workflow together with its permissions. It looks for five kinds of problem, shows the steps that lead to each one, and suggests a low-cost fix. Its approval gate can also stop people approving work they submitted themselves.
 
-## Before you start
+## What you need
 
-- Open the app as a **Jira administrator**. The admin page is under Jira's admin settings, in the **Apps** section.
-- The first three steps use built-in blueprints. They need no projects, groups or configuration on your site, and they change nothing in Jira.
-- Jira may ask you to let the app act on your behalf the first time you open it.
+| To try | You need |
+|---|---|
+| The built-in examples (sections 1 to 3) | A Jira Cloud site where you are a Jira administrator. No spaces, groups or setup |
+| The approval gate (section 4) | A **company-managed** test space where you can edit the workflow |
+| Linked page checks (optional) | Confluence on the same site, with the app installed on it |
+| Rovo (optional) | Rovo available on your site |
 
-## The 60-second walkthrough
+## 1. Install
 
-### 1. Watch an exploit (15 seconds)
+1. Sign in to your site as an administrator, then open the **installation link** given with the submission.
+2. Click **Get app** and follow the screens. Choose your site and **Jira**. To try linked page checks, install it on **Confluence** too.
+3. If one installation says it failed, **try that one again**. In one of our tests, the Confluence installation failed the first time and succeeded the second time. We do not know why.
 
-Open **Invariant Compliance Prover**. The SOX 404 blueprint loads by itself.
+## 2. Open the app
 
-1. `INV-DLK-03` is selected. Press **Play** and follow the issue into *Emergency Hold*.
-2. Read the **lock table** below. One transition leaves the status (out-degree 1), so a dead-end lint passes. The status override admits one person, the transition guard admits two others, and **0 of 12 users** pass all three gates.
-3. Select `INV-ESC-02` or `INV-SOD-01` and press **Play**. A contractor names themselves approver, then approves their own change.
+1. Click the **gear icon** and open Jira settings.
+2. Open **Marketplace apps**.
+3. In the left menu, under **Apps**, click **Invariant workflow checker**.
 
-### 2. Compare fixes and prove one (15 seconds)
+The same page may say that app management has moved to Administration. That message is from Jira. **Explore more apps** only searches the Marketplace, so the app will not be listed there.
 
-Open **Minimum repair**. The solver runs by itself.
+## 3. Try a built-in example
 
-| Strategy | Cost | Required paths broken | Violations left |
+The examples use invented people. Nothing in this section changes Jira.
+
+### 3.1 Watch problems happen
+
+Click **SOX 404**. The result should say **6 problems found**.
+
+1. On **Problems, step by step**, select **Workflow deadlock** (`INV-DLK-03`) and press **Play**. The work item moves into *Emergency Hold*.
+2. Read the box below: **The diagram shows a way out, but nobody can use it.** One transition leaves the status, but the lock table shows that none of the 12 users can pass all the locks.
+3. Select `INV-ESC-02` and press **Play**. A vendor engineer writes their own name into the approver field, submits the work and then approves it.
+
+### 3.2 Compare fixes and test one
+
+Open **Suggested fix** and wait for the three results. **Repair cost** is a score: a weight for each change, plus a weight for any needed work it would block. Lower is better.
+
+| Way to fix | Repair cost | Needed work blocked | Problems left |
 |---|---:|---:|---:|
-| Naive permission revocation | 54 | 3 | 3 |
-| Chvatal greedy | 6 | 0 | 0 |
-| Invariant exact 0-1 MILP + CEGAR | **4** | **0** | **0** |
+| Just remove permissions | 54 | 3 | 3 |
+| Quick pick | 6 | 0 | 0 |
+| Lowest-cost fix | **4** | **0** | **0** |
 
-1. In the path matrix, switch between **Invariant** and **Naive revocation** to see which teams lose work.
-2. Press **Simulate patch and re-verify in digital twin**. The verdict turns to `NO VIOLATIONS FOUND IN 5 CHECKS`.
-3. Press **Inspect the certificate**. It shows the SHA-256 digest, the properties checked, and that this is a simulation.
-4. **Reset to unpatched baseline** brings the violations back.
+The lowest cost means the lowest among the changes the app offers. In the HIPAA and FDA examples, **Quick pick** costs the same as the lowest-cost fix.
 
-Greedy ties with the exact solver on the HIPAA and FDA blueprints, and the screen says so. SOX is where they differ.
+1. In **Work each group can still do**, compare **Lowest-cost fix** with **Remove permissions**.
+2. Click **Test the fix on a copy**. The result changes to **No problems found in 5 checks**.
+3. Click **Open Certificate and controls**. The record code starts `9bcc5a81` and ends `01630072`, and all five checks say **Passed**.
+4. Read the note under **Related controls**. The matching of checks to controls is our own. No auditor has reviewed it, and it is not a finding of compliance.
+5. Click **Undo the test changes** to bring the problems back.
 
-### 3. Ask Rovo, or an MCP client (15 seconds)
+## 4. Try the approval gate in your own space
 
-Open Rovo Chat, choose **Invariant Compliance Prover**, and use a conversation starter or paste:
+Use a test space. A **company-managed** space is needed here. In our test of a new team-managed space, the app found no step that it recognised as a submission or an approval.
 
-> Load the SOX blueprint, then prove segregation of duties.
+### 4.1 Prepare the workflow
 
-> Synthesize the minimum-blast-radius patch for the FDA blueprint and compare it with naive revocation.
+The app guesses what each transition does from its **name**, so use these names.
 
-In Claude Code or Cursor, with this site's **Invariant Proof MCP Server** connected through Atlassian MCP:
+1. Add the statuses **In Review** and **Approved**. We tested with both in the **In progress** category.
+2. Add these transitions:
 
-> Use the Invariant Proof MCP Server to run verify-governance-model on "sox" and list every violation with its invariant ID.
+| Name | From | To |
+|---|---|---|
+| Submit for approval | In Progress | In Review |
+| Approve | In Review | Approved |
+| Reject | In Review | In Progress |
 
-Every verdict comes from the same engine the screen uses. The **Certificate and controls** tab has these prompts with copy buttons. Rovo and MCP need to be available on your site.
+3. Do not add a transition that lets any status move straight to **Approved**.
+4. Save the workflow.
 
-### 4. Optional: your own site (15 seconds to start)
+### 4.2 Scan the space
 
-1. Choose **Live site**, enter one or two project keys, and press **Scan live Jira + Confluence**. The scan only reads.
-2. On **Certificate and controls**, review what was inferred (contractors, transition types) and what could not be read. App accounts are named there: they are not reported as people who could break a rule, and their own automation is not checked.
-3. Open any issue in a scanned project and look at **Invariant Compliance Gate**: the project's proof status, whether you may approve this issue and why, and who can read its linked Confluence pages.
+1. In the app, click **Live site**, enter the space key under **Project keys**, and click **Scan live Jira + Confluence**. The scan only reads Jira.
+2. Look for **Saved this scan for** your key. If your settings let one person submit and approve, the problem list shows it.
+3. On **Certificate and controls**, read **Notes about this check**. It lists what the app guessed and what it did not check. A name that starts **Example:** stands for several people with the same relevant access.
 
-#### Trying the runtime validator safely
+### 4.3 Add the gate
 
-1. After the scan, set the project to **Audit-open** on **Certificate and controls**.
-2. In the workflow editor, add the validator **Invariant Formal Compliance Gate** to an approval transition. Do not add it to **Create**: it does not support that step, and enforce-closed would block all issue creation.
-3. Make the transition. Audit-open never blocks; it logs what it would have blocked. Only the app's owner can read those logs (`forge logs`), so use the issue panel to see the same decision.
-4. Switch to **Enforce-closed** and retry as the person who submitted the issue. The transition is refused with the reason.
+1. In the workflow editor, select the **Approve** transition and add a rule.
+2. Under **Validate details**, choose **Invariant approval gate**. It needs no settings.
+3. Save the workflow.
 
-**Use audit-open first.** Atlassian's validator documentation does not say whether a validator learns who is transitioning the issue. If Jira does not identify the user, enforce-closed blocks the transition and says so.
+**Add it to Approve only. Never add it to Create**: the gate does not support that step, and in enforce-closed mode it would block all new work items.
+
+After you scan again, a note labelled **Approval gate** names **Approve**.
+
+### 4.4 See it block self-approval
+
+The mode under **Approval gate mode** is **Enforce-closed** unless you change it.
+
+1. Create a work item, move it to **In Progress**, then choose **Submit for approval**.
+2. On the work item, click the app's **hexagon icon** and choose **Invariant approval check**. It should say **Blocked: prior submitter or creator**.
+3. Choose **Approve**. Jira should say that the transition failed, with a message that starts **Invariant approval gate:** and explains that you cannot also approve it. The status stays **In Review**.
+4. Optional: ask a second person, who neither created nor submitted the item, to approve it. In our test, a second account could.
+
+**Audit-open** mode never blocks. It records what it would have blocked in the app's logs, which only the app's owner can read.
+
+When you finish, remove the rule from the workflow if you do not want it to stay.
+
+### 4.5 Linked pages (optional)
+
+1. Add a Confluence page to the work item as a web link.
+2. Open **Invariant approval check** again. It shows who the linked page may be open to. If it says **Unverified**, the reason appears below it.
+
+## 5. Ask Rovo
+
+Open Rovo Chat and choose the agent **Invariant workflow checker**. Try:
+
+> Load the SOX example, then check segregation of duties.
+
+> Load the clean example, check it, and give me its record code.
+
+Rovo asks you to confirm before it loads an example. Loading replaces your own working copy in the app. It does not change Jira.
+
+The clean example's record code starts `cb19c398` and ends `e873a86d`. The SOX example has problems, so it has no record code.
+
+**Rovo writes its answers with AI and can be wrong.** Compare codes and numbers with the app's screens. The **Certificate and controls** tab has more prompts with copy buttons.
+
+The app also declares an MCP server with the same four tools. It has **not yet been tested** on a real site, so this guide has no steps for it.
 
 ## If something looks wrong
 
-| You see | It means |
+| You see | What it means |
 |---|---|
-| `PROOF WITHHELD: INPUT GAPS` | Part of the configuration could not be read. The diagnostics say which part. No certificate is issued. |
-| `NO VIOLATIONS FOUND: 2 OF 5 CHECKS HAD SOMETHING TO TEST` (the numbers vary) | The other checks had nothing to apply to (for example no step recognised as an approval), or rest on an assumption (how a team-managed workflow sets resolution). They are neither passed nor proven. **Certificate and controls** says why for each, and lists no control as evidence unless all of its checks were tested. |
-| `NO VIOLATIONS FOUND: EXIT NOT GUARANTEED` | No violation was found, but some status, or issue creation, depends on a rule that cannot be decided or on the Invariant validator allowing it. The diagnostics name it. |
-| `PROOF WITHHELD: SEARCH INCOMPLETE` | The workflow is too dense to check in the time Forge allows. Nothing is certified. |
-| A project listed as excluded | It uses a different workflow, permission scheme or security level. Scan it separately. |
-| Confluence pages shown as unverified | The app is not installed on Confluence, or you cannot read those pages. |
-| **Apply workflow patch live** is disabled | It needs a live scan and the Administer Jira permission. |
+| **Not certified: parts of the settings could not be read** | Something unread could hide a problem. The notes say which part. There is no record code |
+| **No problems found: 2 of 5 checks had something to test** (the numbers vary) | The other checks had nothing to apply to, or depend on an assumption. They have not passed. **Certificate and controls** gives each reason |
+| **No problems found, but we could not show work can always move on** | A step depends on a rule the app cannot decide, or on the approval gate letting it through. The notes name it |
+| **Not certified: the search did not finish** | The workflow was too large to check in the time available. Nothing is certified |
+| A space listed as **Excluded** | It uses a different workflow, permission scheme or security level. Scan it separately |
+| No control under **Related controls** | A control is listed only when all of its checks were tested and passed. **Not shown** gives the reason |
+| **Not scanned yet** in the approval check | There is no saved check for this space. A Jira administrator needs to scan it. In enforce-closed mode, the gate blocks until then |
+| The gate says your account was **not in any group or role** read by the last scan, or that your access cannot be established | Scan the space again |
+| **Unverified** beside a linked page | The reason is written below it |
+| **Apply the workflow changes to Jira and scan again** is greyed out | It needs a live scan and the Administer Jira permission |

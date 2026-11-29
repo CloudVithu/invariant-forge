@@ -93,6 +93,8 @@ export interface PanelCertificate {
   invariants: string[];
   /** Checks that had nothing to test in the saved model. */
   emptyChecks: string[];
+  /** Checks whose clean result rests on something the scan assumed. */
+  assumedChecks: string[];
   scannedAt: string | null;
   mode: ValidatorMode;
 }

@@ -479,6 +479,7 @@ async function issuePanel(
     violationCount: violations.length,
     invariants: [...new Set(violations.map((v) => v.invariant))],
     emptyChecks: verification?.emptyChecks.map((e) => e.invariant) ?? [],
+    assumedChecks: verification?.assumedChecks.map((e) => e.invariant) ?? [],
     scannedAt: liveMeta?.scannedAt ?? null,
     mode,
   };

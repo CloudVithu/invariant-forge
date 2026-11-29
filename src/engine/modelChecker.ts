@@ -128,8 +128,8 @@ export interface ProofCertificate {
   exploredProductStates: number;
 }
 
-/** A check the model gives nothing to apply to. It holds trivially, which is not the same as being shown. */
-export interface EmptyCheck {
+/** A check that holds without having been tested: there was nothing to apply it to, or it rests on an assumption. */
+export interface UntestedCheck {
   invariant: InvariantId;
   reason: string;
 }
@@ -138,7 +138,9 @@ export interface VerificationResult {
   modelId: string;
   violations: Violation[];
   /** Empty when the search did not finish, because what can be reached is then unknown. */
-  emptyChecks: EmptyCheck[];
+  emptyChecks: UntestedCheck[];
+  /** Checks whose clean result only repeats something the scan assumed. Also empty for an unfinished search. */
+  assumedChecks: UntestedCheck[];
   warnings: VerificationWarning[];
   certificate: ProofCertificate | null;
   /** False when the state limit stopped the search; no certificate is issued then. */
@@ -235,9 +237,9 @@ export const isPrivilegedStep = (t: WorkflowTransitionSpec): boolean => t.transi
 export const escalationDescription = (t: WorkflowTransitionSpec): string => `An external contractor can execute ${t.transitionClass} transition "${t.name}".`;
 
 /** Deadlock and resolution always have statuses to apply to; the other three need something specific. */
-function emptyChecksOf(model: GovernanceModel, fired: Set<string>, violations: Violation[]): EmptyCheck[] {
+function emptyChecksOf(model: GovernanceModel, fired: Set<string>, violations: Violation[]): UntestedCheck[] {
   const canTake = (matches: (t: WorkflowTransitionSpec) => boolean) => model.transitions.some((t) => fired.has(t.id) && matches(t));
-  const empty: EmptyCheck[] = [];
+  const empty: UntestedCheck[] = [];
   const submits = canTake((t) => t.transitionClass === 'submit');
   const approves = canTake((t) => t.transitionClass === 'approve');
   if (!submits || !approves) {
@@ -253,6 +255,15 @@ function emptyChecksOf(model: GovernanceModel, fired: Set<string>, violations: V
     empty.push({ invariant: 'INV-PHI-04', reason: 'This model has no confidential security level and no confidential linked page.' });
   }
   return empty.filter((e) => !violations.some((v) => v.invariant === e.invariant));
+}
+
+/** Where the scan had to assume how resolution is set, finding it consistent shows nothing about the site. */
+function assumedChecksOf(model: GovernanceModel, violations: Violation[]): UntestedCheck[] {
+  const assumed = model.inputGaps?.some((g) => g.code === 'TEAM_MANAGED_RESOLUTION') === true;
+  if (!assumed || violations.some((v) => v.invariant === 'INV-INT-05')) return [];
+  const reason =
+    'The app did not read how this team-managed workflow sets resolution. It assumes it is set on entering a Done status and cleared on leaving it.';
+  return [{ invariant: 'INV-INT-05', reason }];
 }
 
 /** One breadth-first exploration of the product automaton for one candidate in one project context. */
@@ -941,6 +952,7 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
     modelId: model.modelId,
     violations,
     emptyChecks: complete ? emptyChecksOf(model, fired, violations) : [],
+    assumedChecks: complete ? assumedChecksOf(model, violations) : [],
     warnings,
     certificate,
     complete,

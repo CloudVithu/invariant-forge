@@ -393,6 +393,7 @@ export function compileWorkflow(workflow: RawWorkflow, details: RawStatusDetail[
   const teamManaged = workflow.scope?.type === 'PROJECT';
 
   const transitions: WorkflowTransitionSpec[] = [];
+  let resolutionAssumed = false;
   for (const raw of workflow.transitions) {
     const toStatusId = statusIdByReference.get(raw.toStatusReference ?? '');
     const type = raw.type === 'INITIAL' ? 'initial' : raw.type === 'GLOBAL' ? 'global' : 'directed';
@@ -409,6 +410,7 @@ export function compileWorkflow(workflow: RawWorkflow, details: RawStatusDetail[
     compileScreen(raw, ctx.gaps, unread);
     if (teamManaged && !postFunctions.some((a) => a.endsWith('-resolution'))) {
       postFunctions.push(toCategory === 'DONE' ? 'system:set-resolution' : 'system:clear-resolution');
+      resolutionAssumed = true;
     }
     const compiled: WorkflowTransitionSpec = {
       id: String(raw.id),
@@ -425,7 +427,7 @@ export function compileWorkflow(workflow: RawWorkflow, details: RawStatusDetail[
     userFieldWrites.push(...unread.fieldWrites.map((write) => ({ ...write, transition: compiled })));
     transitions.push(compiled);
   }
-  if (teamManaged) {
+  if (resolutionAssumed) {
     ctx.gaps.push({
       code: 'TEAM_MANAGED_RESOLUTION',
       message: 'Team-managed workflow: resolution is assumed to be set on entering a Done status and cleared on leaving it.',

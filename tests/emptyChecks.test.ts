@@ -4,7 +4,7 @@ import { BLUEPRINT_IDS, loadBlueprint } from '../src/blueprints';
 import { verifyGovernanceModel } from '../src/engine/modelChecker';
 import { repairAction, verifyAction, type ModelStore } from '../src/services/actions';
 import type { GovernanceModel } from '../src/types/governance';
-import { certificateDocument, evidenceFor } from '../ui/lib/certificate';
+import { certificateDocument, evidenceFor, evidenceNotShown } from '../ui/lib/certificate';
 import { allClear, checkResult, masterVerdict, panelProof, scanSavedNotice } from '../ui/lib/verdict';
 import { byId, cleanModel, inGroup, variant } from './fixtures';
 
@@ -96,24 +96,92 @@ describe('what the interface says', () => {
     expect(allClear(plain.result)).toEqual({ title: 'No violations found: 2 of 5 checks had something to test', detail: 'Nothing to check: Segregation of duties, No contractor escalation, Confidentiality.' });
   });
   it('shortens the same in the issue panel', () => {
-    const base = { status: 'PROVEN' as const, digest: 'ab'.repeat(32), soundness: 'exact' as const, violationCount: 0, invariants: [], scannedAt: null, mode: 'enforce-closed' as const };
+    const base = { status: 'PROVEN' as const, digest: 'ab'.repeat(32), soundness: 'exact' as const, violationCount: 0, invariants: [], assumedChecks: [], scannedAt: null, mode: 'enforce-closed' as const };
     expect(panelProof({ ...base, emptyChecks: [] })).toEqual({ tone: 'proven', label: 'No violations found' });
     expect(panelProof({ ...base, emptyChecks: ['INV-SOD-01', 'INV-ESC-02', 'INV-PHI-04'] })).toEqual({ tone: 'withheld', label: 'No violations found (2 of 5 checks)' });
   });
-  it('does not offer an empty check as evidence for a control', () => {
-    const evidence = evidenceFor(plain.result);
-    expect(evidence.flatMap((f) => f.invariants)).not.toContain('INV-SOD-01');
-    expect(evidence.map((f) => f.framework)).not.toContain('ISO 27001 A.9');
+  it('shows a control only when every check listed for it had something to test', () => {
     expect(evidenceFor(full.result)).toHaveLength(4);
+    expect(evidenceNotShown(full.result)).toEqual([]);
+    // The clean fixture tests everything but confidentiality.
+    const noConfidential = verifyGovernanceModel(cleanModel());
+    expect(evidenceFor(noConfidential).map((f) => f.framework)).toEqual(['SOX 404 ITGC', 'FDA 21 CFR Part 11, section 11.10']);
+    expect(evidenceFor(noConfidential)[0].invariants).toEqual(['INV-SOD-01', 'INV-ESC-02', 'INV-INT-05']);
+    expect(evidenceNotShown(noConfidential)).toEqual([
+      { framework: 'HIPAA section 164.312(a)(1)', control: 'Access control to ePHI', because: 'Confidentiality (nothing to check)' },
+      { framework: 'ISO 27001 A.9', control: 'Access control (2013 numbering)', because: 'Confidentiality (nothing to check)' },
+    ]);
+    expect(evidenceFor(plain.result)).toEqual([]);
+    expect(evidenceNotShown(plain.result)[0]).toMatchObject({ framework: 'SOX 404 ITGC', because: 'Segregation of duties (nothing to check), No contractor escalation (nothing to check)' });
   });
   it('says in the exported certificate which checks were empty, and does not list them as checked', () => {
     const doc = certificateDocument(plain.model, plain.result, meta, '2026-11-29T00:00:00.000Z')!;
     expect(doc.nothingToCheck.map((e) => e.invariant)).toEqual(['INV-SOD-01', 'INV-ESC-02', 'INV-PHI-04']);
     expect(doc.checked.map((i) => i.id)).toEqual(['INV-DLK-03', 'INV-INT-05']);
     expect(doc.supports).toEqual(evidenceFor(plain.result));
+    expect(doc.controlsNotShown).toEqual(evidenceNotShown(plain.result));
   });
   it('says the saved scan acts only where the validator is added', () => {
     expect(scanSavedNotice(['KAN', 'OPS'])).toBe('Saved this scan for KAN, OPS. The validator uses it only on transitions where you add it.');
+  });
+});
+
+/** What the compiler records when it had to assume how a team-managed workflow sets resolution. */
+const assumption = { code: 'TEAM_MANAGED_RESOLUTION', message: 'Team-managed workflow: resolution is assumed.', blocksProof: false };
+const assumedResolution = () => variant((m) => { withConfidentialPage(m); m.inputGaps = [assumption]; });
+const assumedPlainBoard = () => ({ ...plainBoard(), inputGaps: [assumption] });
+const WHY_ASSUMED = 'The app did not read how this team-managed workflow sets resolution. It assumes it is set on entering a Done status and cleared on leaving it.';
+
+describe('a resolution result that rests on an assumption', () => {
+  const only = verified(assumedResolution());
+  const plainAssumed = verified(assumedPlainBoard());
+
+  it('is listed as assumed, apart from the empty checks', () => {
+    expect(only.result.assumedChecks).toEqual([{ invariant: 'INV-INT-05', reason: WHY_ASSUMED }]);
+    expect(only.result.emptyChecks).toEqual([]);
+    expect(verifyGovernanceModel(everythingToCheck()).assumedChecks).toEqual([]);
+  });
+  it('is not called assumed when the resolution check found something, or the search did not finish', () => {
+    const broken = variant((m) => { withConfidentialPage(m); m.inputGaps = [assumption]; byId(m.transitions, 'deploy').postFunctions = []; });
+    expect(verifyGovernanceModel(broken).violations.map((v) => v.invariant)).toContain('INV-INT-05');
+    expect(verifyGovernanceModel(broken).assumedChecks).toEqual([]);
+    expect(verifyGovernanceModel(assumedResolution(), { deadline: performance.now() - 1 }).assumedChecks).toEqual([]);
+  });
+  it('is shown as assumed, not proven', () => {
+    expect(checkResult('INV-INT-05', only.result)).toEqual({ tone: 'withheld', label: 'Assumed, not tested', reason: WHY_ASSUMED });
+  });
+  it('does not count as tested in any headline', () => {
+    const v = masterVerdict(only.model, only.result);
+    expect(v).toMatchObject({ tone: 'withheld', headline: 'NO VIOLATIONS FOUND: 4 OF 5 CHECKS HAD SOMETHING TO TEST' });
+    expect(v.detail).toContain('Assumed, not tested: Resolution integrity.');
+    expect(v.detail).not.toContain('Nothing to check');
+    expect(allClear(plainAssumed.result)).toEqual({
+      title: 'No violations found: 1 of 5 checks had something to test',
+      detail: 'Nothing to check: Segregation of duties, No contractor escalation, Confidentiality. Assumed, not tested: Resolution integrity.',
+    });
+  });
+  it('does not count in the issue panel', () => {
+    const base = { status: 'PROVEN' as const, digest: 'ab'.repeat(32), soundness: 'exact' as const, violationCount: 0, invariants: [], scannedAt: null, mode: 'enforce-closed' as const };
+    expect(panelProof({ ...base, emptyChecks: [], assumedChecks: ['INV-INT-05'] })).toEqual({ tone: 'withheld', label: 'No violations found (4 of 5 checks)' });
+  });
+  it('is not evidence for a control, and the export says so', () => {
+    expect(evidenceFor(only.result).map((f) => f.framework)).toEqual(['HIPAA section 164.312(a)(1)', 'ISO 27001 A.9']);
+    expect(evidenceNotShown(only.result).map((f) => f.because)).toEqual(['Resolution integrity (assumed)', 'Resolution integrity (assumed)']);
+    const doc = certificateDocument(only.model, only.result, meta, '2026-11-29T00:00:00.000Z')!;
+    expect(doc.assumed).toEqual(only.result.assumedChecks);
+    expect(doc.checked.map((i) => i.id)).toEqual(['INV-SOD-01', 'INV-ESC-02', 'INV-DLK-03', 'INV-PHI-04']);
+    expect(evidenceFor(plainAssumed.result)).toEqual([]);
+    expect(evidenceNotShown(plainAssumed.result)).toHaveLength(4);
+  });
+  it('is told to Rovo and MCP clients', async () => {
+    const s: ModelStore = { get: async (k) => (k.startsWith('working') ? (structuredClone(k.startsWith('working-meta') ? { source: 'live', simulated: false } : assumedResolution()) as any) : undefined), set: async () => {}, delete: async () => {} };
+    const sent: any = await verifyAction(s, 'u1', {});
+    expect(sent.assumedChecks).toEqual([{ invariant: 'INV-INT-05', reason: WHY_ASSUMED }]);
+    expect(sent.scope).toContain('assumedChecks');
+    const repaired: any = await repairAction(s, 'u1', {});
+    expect(repaired.assumedChecks).toHaveLength(1);
+    expect(repaired.scope).toContain('assumedChecks');
+    expect(readFileSync('manifest.yml', 'utf8').replace(/\s+/g, ' ')).toContain('Report every entry of assumedChecks as "assumed, not tested" with its reason.');
   });
 });
 

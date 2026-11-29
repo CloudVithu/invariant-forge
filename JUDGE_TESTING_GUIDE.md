@@ -69,7 +69,7 @@ Every verdict comes from the same engine the screen uses. The **Certificate and 
 | You see | It means |
 |---|---|
 | `PROOF WITHHELD: INPUT GAPS` | Part of the configuration could not be read. The diagnostics say which part. No certificate is issued. |
-| `NO VIOLATIONS FOUND: 2 OF 5 CHECKS HAD SOMETHING TO TEST` (the numbers vary) | The other checks had nothing to apply to, for example no step recognised as an approval. They are neither passed nor proven. **Certificate and controls** says why for each. |
+| `NO VIOLATIONS FOUND: 2 OF 5 CHECKS HAD SOMETHING TO TEST` (the numbers vary) | The other checks had nothing to apply to (for example no step recognised as an approval), or rest on an assumption (how a team-managed workflow sets resolution). They are neither passed nor proven. **Certificate and controls** says why for each, and lists no control as evidence unless all of its checks were tested. |
 | `NO VIOLATIONS FOUND: EXIT NOT GUARANTEED` | No violation was found, but some status, or issue creation, depends on a rule that cannot be decided or on the Invariant validator allowing it. The diagnostics name it. |
 | `PROOF WITHHELD: SEARCH INCOMPLETE` | The workflow is too dense to check in the time Forge allows. Nothing is certified. |
 | A project listed as excluded | It uses a different workflow, permission scheme or security level. Scan it separately. |

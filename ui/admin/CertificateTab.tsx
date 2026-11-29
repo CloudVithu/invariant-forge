@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { VerificationResult } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
 import { call, errorText } from '../lib/api';
-import { certificateDocument, certificateScope, EGRESS_STATEMENT, evidenceFor, INVARIANTS } from '../lib/certificate';
+import { certificateDocument, certificateScope, EGRESS_STATEMENT, evidenceFor, evidenceNotShown, INVARIANTS } from '../lib/certificate';
 import type { DeletedData, ProjectEnforcement, PurgeResult, ScanReport, SeedResult, ValidatorMode, WorkingMeta } from '../lib/contract';
 import { purgeConsequence } from '../lib/privacy';
 import { checkResult, masterVerdict } from '../lib/verdict';
@@ -18,6 +18,8 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
   const verdict = masterVerdict(model, verification);
   const { certificate } = verification;
   const document = certificateDocument(model, verification, origin, new Date().toISOString());
+  const evidence = evidenceFor(verification);
+  const notShown = evidenceNotShown(verification);
   return (
     <section className={`card certificate certificate-${verdict.tone}`} aria-labelledby="certificate-title">
       <div className="certificate-head">
@@ -87,7 +89,7 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
       </div>
       <h3>Control evidence</h3>
       <ul className="frameworks">
-        {evidenceFor(verification).map((f) => (
+        {evidence.map((f) => (
           <li key={f.framework}>
             <strong>{f.framework}</strong>
             <span>{f.control}</span>
@@ -101,7 +103,23 @@ function Certificate({ model, verification, origin }: { model: GovernanceModel; 
           </li>
         ))}
       </ul>
-      <p className="hint">Evidence for these controls, not a certification of compliance. {EGRESS_STATEMENT}</p>
+      {evidence.length === 0 && <p>No control has all of its checks tested.</p>}
+      {notShown.length > 0 && (
+        <>
+          <h4>Not shown</h4>
+          <p className="hint">Each of these lists a check that had nothing to test or rests on an assumption.</p>
+          <ul className="frameworks">
+            {notShown.map((f) => (
+              <li key={f.framework}>
+                <strong>{f.framework}</strong>
+                <span>{f.control}</span>
+                <span className="hint">{f.because}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="hint">A control listed as evidence is not a certification of compliance. {EGRESS_STATEMENT}</p>
     </section>
   );
 }

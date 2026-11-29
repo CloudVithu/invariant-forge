@@ -265,7 +265,7 @@ describe('masterVerdict', () => {
 
 describe('issue panel badges', () => {
   it('names each proof status', () => {
-    const base = { digest: null, soundness: null, violationCount: 0, invariants: [], emptyChecks: [], scannedAt: null, mode: 'enforce-closed' as const };
+    const base = { digest: null, soundness: null, violationCount: 0, invariants: [], emptyChecks: [], assumedChecks: [], scannedAt: null, mode: 'enforce-closed' as const };
     expect(panelProof({ ...base, status: 'PROVEN', digest: 'ab'.repeat(32), soundness: 'exact' })).toMatchObject({ tone: 'proven', label: 'No violations found' });
     expect(panelProof({ ...base, status: 'VIOLATIONS', violationCount: 2 })).toMatchObject({ tone: 'violated', label: '2 violations' });
     expect(panelProof({ ...base, status: 'VIOLATIONS', violationCount: 1 }).label).toBe('1 violation');

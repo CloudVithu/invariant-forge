@@ -526,6 +526,11 @@ describe('getIssueCompliancePanel', () => {
     // This site has nothing confidential, so the panel must not count that check as tested.
     expect(r.certificate.emptyChecks).toContain('INV-PHI-04');
   });
+  it('tells the panel that a team-managed resolution result is assumed', async () => {
+    const workflow = { ...liveWorkflow(), scope: { type: 'PROJECT', project: { id: '101' } } };
+    const r = await panel('acc-apr-1', { site: { workflow, scheme: permissionScheme() } });
+    expect(r.certificate.assumedChecks).toEqual(['INV-INT-05']);
+  });
   it('takes the issue key from the panel context and rejects a malformed one', async () => {
     const setup = app({ overrides: issue('10001') });
     expect(await setup.call('getIssueCompliancePanel', {}, 'acc-apr-1', { extension: { issue: { key: 'FIN-9' } } })).toMatchObject({ ok: true });

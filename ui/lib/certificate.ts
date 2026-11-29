@@ -28,10 +28,29 @@ export const FRAMEWORK_MAP: Array<{ framework: string; control: string; invarian
   { framework: 'ISO 27001 A.9', control: 'Access control (2013 numbering)', invariants: ['INV-ESC-02', 'INV-PHI-04'] },
 ];
 
-/** The control table without the checks that had nothing to test: those are evidence of nothing. */
+/** Why each check that was not really tested was not. */
+export function untestedChecks(result: VerificationResult): Map<InvariantId, 'nothing to check' | 'assumed'> {
+  return new Map([
+    ...result.emptyChecks.map((e) => [e.invariant, 'nothing to check'] as const),
+    ...result.assumedChecks.map((e) => [e.invariant, 'assumed'] as const),
+  ]);
+}
+
+/** A control is offered as evidence only when every check listed for it was tested: part of one proves a different thing. */
 export function evidenceFor(result: VerificationResult): typeof FRAMEWORK_MAP {
-  const empty = new Set(result.emptyChecks.map((e) => e.invariant));
-  return FRAMEWORK_MAP.map((f) => ({ ...f, invariants: f.invariants.filter((i) => !empty.has(i)) })).filter((f) => f.invariants.length > 0);
+  const untested = untestedChecks(result);
+  return FRAMEWORK_MAP.filter((f) => f.invariants.every((i) => !untested.has(i)));
+}
+
+/** The controls left out, each with the checks that kept it out. */
+export function evidenceNotShown(result: VerificationResult): Array<{ framework: string; control: string; because: string }> {
+  const untested = untestedChecks(result);
+  const name = (id: InvariantId) => INVARIANTS.find((i) => i.id === id)!.name;
+  return FRAMEWORK_MAP.filter((f) => f.invariants.some((i) => untested.has(i))).map(({ framework, control, invariants }) => ({
+    framework,
+    control,
+    because: invariants.filter((i) => untested.has(i)).map((i) => `${name(i)} (${untested.get(i)})`).join(', '),
+  }));
 }
 
 export const EGRESS_STATEMENT = '0 B external egress: the manifest declares no external hosts, and solving runs inside Forge.';
@@ -60,10 +79,12 @@ export function certificateDocument(model: GovernanceModel, result: Verification
       transitions: model.transitions.length,
     },
     certificate: result.certificate,
-    checked: INVARIANTS.filter((i) => result.certificate!.checkedInvariants.includes(i.id) && !result.emptyChecks.some((e) => e.invariant === i.id)),
+    checked: INVARIANTS.filter((i) => result.certificate!.checkedInvariants.includes(i.id) && !untestedChecks(result).has(i.id)),
     nothingToCheck: result.emptyChecks,
+    assumed: result.assumedChecks,
     warnings: result.warnings,
     supports: evidenceFor(result),
+    controlsNotShown: evidenceNotShown(result),
     egress: EGRESS_STATEMENT,
   };
 }

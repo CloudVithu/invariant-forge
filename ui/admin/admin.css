@@ -986,6 +986,9 @@ summary {
 .certificate h3 {
   margin: 16px 0 8px;
 }
+.certificate h4 {
+  margin: 8px 0 4px;
+}
 .frameworks {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

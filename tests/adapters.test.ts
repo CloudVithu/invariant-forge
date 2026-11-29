@@ -258,6 +258,14 @@ describe('scanLiveJiraGovernance', () => {
     expect(gapCodes(model, false)).toContain('TEAM_MANAGED_RESOLUTION');
   });
 
+  it('records no resolution assumption when every team-managed step has its own resolution rule', async () => {
+    const workflow = { ...liveWorkflow(), scope: { type: 'PROJECT', project: { id: '101' } } };
+    for (const t of workflow.transitions) t.actions = [{ ruleKey: 'system:update-field', parameters: { field: 'resolution', value: '', mode: 'replace' } }];
+    const { model } = await scan(mockSite({ workflow }), ['FIN']);
+    expect(tx(model, 'Reopen').postFunctions).toEqual(['system:clear-resolution']);
+    expect(gapCodes(model, false)).not.toContain('TEAM_MANAGED_RESOLUTION');
+  });
+
   it('fails with a clear error when nothing can be scanned', async () => {
     await expect(scan(mockSite({ overrides: { 'GET /rest/api/3/project/search': { status: 403 } } }))).rejects.toThrow(/project/i);
     await expect(scan(mockSite({ overrides: { 'GET /rest/api/3/workflows/search': { status: 401 } } }))).rejects.toThrow(/workflow/i);

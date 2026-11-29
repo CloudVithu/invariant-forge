@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { VerificationResult } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
 import type { WorkingMeta } from '../lib/contract';
-import { parseList, plural, shortDigest } from '../lib/format';
+import { parseList, plural, shortDigest, peopleSummary } from '../lib/format';
 import { masterVerdict } from '../lib/verdict';
 import { Banner, Choice, Icon, Pill, Working } from '../shared/components';
 
@@ -98,6 +98,7 @@ export function SimulationBanner({ origin, busy, onReset }: { origin: WorkingMet
 
 export function ProofStrip({ model, verification }: { model: GovernanceModel; verification: VerificationResult }) {
   const verdict = masterVerdict(model, verification);
+  const people = peopleSummary(model.users);
   return (
     <section className={`proof proof-${verdict.tone}`} aria-label="Proof summary">
       <div className="verdict" role="status">
@@ -119,7 +120,7 @@ export function ProofStrip({ model, verification }: { model: GovernanceModel; ve
         <div>
           <dt>Bisimulation quotient</dt>
           <dd>
-            <strong>{model.users.length.toLocaleString()}</strong> {model.users.length === 1 ? 'principal' : 'principals'} grouped into <strong>{verification.quotientClassCount}</strong> canonical {verification.quotientClassCount === 1 ? 'archetype' : 'archetypes'}
+            <strong>{people.count.toLocaleString()}</strong> {people.noun}{people.aside ? `, with ${people.aside},` : ''} grouped into <strong>{verification.quotientClassCount}</strong> canonical {verification.quotientClassCount === 1 ? 'archetype' : 'archetypes'}
           </dd>
         </div>
         <div>

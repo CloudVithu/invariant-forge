@@ -404,7 +404,7 @@ export function CertificateTab({
             ))}
             {warnings.map((w) => (
               <li key={`${w.code}${w.message}`}>
-                <Pill tone={w.code === 'RUNTIME_GATE' ? 'neutral' : 'withheld'}>{w.code}</Pill>
+                <Pill tone={w.code === 'RUNTIME_GATE' || w.code === 'APPS_NOT_REPORTED' ? 'neutral' : 'withheld'}>{w.code === 'APPS_NOT_REPORTED' ? 'Apps' : w.code}</Pill>
                 <span>{w.message}</span>
               </li>
             ))}

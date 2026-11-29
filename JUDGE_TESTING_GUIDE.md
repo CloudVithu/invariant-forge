@@ -52,7 +52,7 @@ Every verdict comes from the same engine the screen uses. The **Certificate and 
 ### 4. Optional: your own site (15 seconds to start)
 
 1. Choose **Live site**, enter one or two project keys, and press **Scan live Jira + Confluence**. The scan only reads.
-2. On **Certificate and controls**, review what was inferred (contractors, transition types) and what could not be read.
+2. On **Certificate and controls**, review what was inferred (contractors, transition types) and what could not be read. App accounts are named there: they are not reported as people who could break a rule, and their own automation is not checked.
 3. Open any issue in a scanned project and look at **Invariant Compliance Gate**: the project's proof status, whether you may approve this issue and why, and who can read its linked Confluence pages.
 
 #### Trying the runtime validator safely

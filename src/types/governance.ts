@@ -12,6 +12,11 @@ export interface PrincipalUser {
   /** projectKey -> role keys held in that project. */
   projectRoles: Record<string, string[]>;
   isExternalContractor?: boolean;
+  /**
+   * Absent means a person. An app can move work but is never reported as somebody who could break a rule.
+   * A page reader is here only so that a linked page can be checked, and takes no part in the Jira checks.
+   */
+  kind?: 'app' | 'page-reader';
   /** Absent means NOT cleared. */
   clearedForPhiAndFinancials?: boolean;
 }

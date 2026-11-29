@@ -531,6 +531,30 @@ describe('getIssueCompliancePanel', () => {
     const r = await panel('acc-apr-1', { site: { workflow, scheme: permissionScheme() } });
     expect(r.certificate.assumedChecks).toEqual(['INV-INT-05']);
   });
+  /** The same item, but created and submitted by somebody no group or role holds. */
+  const submittedByOutsider = {
+    'GET /rest/api/3/issue/FIN-9': {
+      body: {
+        fields: { project: { key: 'FIN' }, status: { id: '10001', name: 'In Review', statusCategory: { key: 'indeterminate' } }, creator: { accountId: 'acc-outsider' } },
+        changelog: { total: 1, histories: [{ id: '1', created: '2026-11-20T08:00:00.000+0000', author: { accountId: 'acc-outsider', displayName: 'Outsider' }, items: [{ fieldId: 'status', from: '10000', to: '10001' }] }] },
+      },
+    },
+  };
+  it('tells a viewer the scan missed that the history stops them approving', async () => {
+    const r = await panel('acc-outsider', { site: { overrides: submittedByOutsider } });
+    expect(r.sod.canCurrentUserApprove).toBe(false);
+    expect(r.sod.reason).toContain('INV-SOD-01 (runtime changelog)');
+  });
+  it('still does not assess a missed viewer the history does not stop, and never calls them eligible', async () => {
+    const r = await panel('acc-somebody-else', { site: { overrides: submittedByOutsider } });
+    expect(r.sod.canCurrentUserApprove).toBeNull();
+    expect(r.sod.reason).toContain('was not in the last scan');
+  });
+  it('lists the administrator who runs the scan', async () => {
+    const setup = app({ overrides: { 'GET /rest/api/3/user': { body: { accountId: 'acc-outsider', accountType: 'atlassian', displayName: 'Scanning Admin', active: true } } } });
+    const r = await setup.call('selectModelSource', { source: 'live', projectKeys: ['FIN'] }, 'acc-outsider');
+    expect(r.model.users.map((u: any) => u.accountId)).toContain('acc-outsider');
+  });
   it('takes the issue key from the panel context and rejects a malformed one', async () => {
     const setup = app({ overrides: issue('10001') });
     expect(await setup.call('getIssueCompliancePanel', {}, 'acc-apr-1', { extension: { issue: { key: 'FIN-9' } } })).toMatchObject({ ok: true });

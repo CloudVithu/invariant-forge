@@ -10,7 +10,7 @@ import type {
 import { canonicalJson, forEachRule, holderKey, parameterList } from './ast';
 import { Tri, canEditFields, describeHolder, describeRule, evalTransition, securityConfigured, startsFrom, type Facts } from './guardEval';
 import { applyMutations, mutationEffect, nodeAt, type ConditionSite, type Mutation, type MutationEffect } from './mutations';
-import { collectReferences } from './quotient';
+import { collectReferences, actsInJira } from './quotient';
 import { exposedConfluenceGroups, quotientOf } from './witness';
 
 /**
@@ -60,7 +60,7 @@ function* situations(model: GovernanceModel, projectKey: string, statusId: strin
 }
 
 function groupMembers(model: GovernanceModel, group: string): PrincipalUser[] {
-  return quotientOf(model).archetypes.filter((a) => a.representative.groups.includes(group)).map((a) => a.representative);
+  return quotientOf(model).archetypes.filter((a) => actsInJira(a) && a.representative.groups.includes(group)).map((a) => a.representative);
 }
 
 /** Whether the configuration lets this user take the step in some assignment, field and security situation. */
@@ -152,7 +152,7 @@ function proposals(model: GovernanceModel): Array<{ mutation: Mutation; label: s
   const projects = Math.max(1, model.projects.length);
 
   const membersAreInternal = (group: string) => {
-    const members = q.archetypes.filter((a) => a.representative.groups.includes(group));
+    const members = q.archetypes.filter((a) => actsInJira(a) && a.representative.groups.includes(group));
     return members.length > 0 && members.every((a) => !a.isExternalContractor);
   };
   for (const t of model.transitions) {
@@ -204,7 +204,7 @@ function proposals(model: GovernanceModel): Array<{ mutation: Mutation; label: s
   }
 
   for (const group of references.groups) {
-    if (!q.archetypes.some((a) => a.representative.groups.includes(group))) continue;
+    if (!q.archetypes.some((a) => actsInJira(a) && a.representative.groups.includes(group))) continue;
     const holder: PermissionHolderSpec = { type: 'group', parameter: group };
     for (const scheme of ['TRANSITION_ISSUES', 'BROWSE_PROJECTS'] as const) {
       if (!model.permissionGrants[scheme].some((h) => h.type === 'anyone' || holderKey(h) === holderKey(holder)))
@@ -235,7 +235,7 @@ function proposals(model: GovernanceModel): Array<{ mutation: Mutation; label: s
   }
 
   for (const archetype of q.archetypes) {
-    if (archetype.memberCount > MAX_MEMBERSHIP_CHANGES) continue;
+    if (!actsInJira(archetype) || archetype.memberCount > MAX_MEMBERSHIP_CHANGES) continue;
     const groups = references.groups.filter((g) => archetype.representative.groups.includes(g));
     if (groups.length === 0) continue;
     const accountIds = model.users.filter((u) => q.archetypeOf(u.accountId) === archetype).map((u) => u.accountId).sort();

@@ -26,6 +26,7 @@ import {
   type ScanReport,
   type ValidatorMode,
   type WorkingMeta,
+  historyReason,
 } from '../services/actions';
 import { analyzeAuthorship, type IssueHistory } from '../services/changelogSod';
 import { eraseCallerData } from '../services/privacyLifecycle';
@@ -237,7 +238,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
 
       const startedAt = performance.now();
       const caller = await verifyCallerPermissions(api());
-      const scan = await scanLiveJiraGovernance({ projectKeys: projectKeys?.map((k) => k.toUpperCase()), confluencePageIds }, api());
+      const scan = await scanLiveJiraGovernance({ projectKeys: projectKeys?.map((k) => k.toUpperCase()), confluencePageIds, scannedBy: accountId }, api());
       const verification = verify(scan.model, startedAt);
       const origin: WorkingMeta = { source: 'live', simulated: false, appliedLive: false };
       await saveWorkingModel(store, accountId, scan.model, origin, now());
@@ -503,9 +504,11 @@ async function issuePanel(
     const approvals = model.transitions.filter((t) => t.type !== 'initial' && t.transitionClass === 'approve' && startsFrom(t, statusId));
     if (approvals.length === 0) {
       sod = { canCurrentUserApprove: null, reason: 'No approval is pending in the current status.', priorSubmitters };
-    } else if (!model.users.some((u) => u.accountId === accountId)) {
+    } else if (!model.users.some((u) => u.accountId === accountId && u.kind !== 'page-reader')) {
       // Only the validator looks a missed person up. This panel reads as the viewer, who usually may not.
-      sod = { canCurrentUserApprove: null, reason: NOT_IN_SCAN, priorSubmitters };
+      // What the history alone forbids holds for anybody, so that much can still be said. Never "eligible".
+      const reason = await historyReason(model, async () => history!, issueKey, accountId);
+      sod = { canCurrentUserApprove: reason ? false : null, reason: reason ?? NOT_IN_SCAN, priorSubmitters };
     } else {
       const user = model.users.find((u) => u.accountId === accountId);
       let allowed = false;

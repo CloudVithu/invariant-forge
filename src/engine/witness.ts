@@ -17,7 +17,7 @@ import {
   type Move,
 } from './guardEval';
 import type { Violation, WitnessStep } from './modelChecker';
-import { buildQuotient, type PrincipalQuotient } from './quotient';
+import { buildQuotient, type PrincipalQuotient, actsInJira } from './quotient';
 
 /** Groups on a page's viewer list that contain at least one uncleared user, with an example. */
 export function exposedConfluenceGroups(
@@ -115,7 +115,7 @@ export function quotientOf(model: GovernanceModel): PrincipalQuotient {
 /** Whether no sequence of field edits and same-status transitions from `state` lets anyone leave the status. */
 export function isStuck(model: GovernanceModel, projectKey: string | null, state: IssueState): boolean {
   const users = new Map<string, PrincipalUser>();
-  for (const a of quotientOf(model).archetypes) for (const u of a.sampleMembers) users.set(u.accountId, u);
+  for (const a of quotientOf(model).archetypes.filter(actsInJira)) for (const u of a.sampleMembers) users.set(u.accountId, u);
   for (const u of model.users) {
     if (u.accountId === state.assignee || u.accountId === state.approver || u.accountId === state.reporter) users.set(u.accountId, u);
   }
@@ -159,7 +159,7 @@ export function creationBlocked(model: GovernanceModel, projectKey: string | nul
   const initial = model.transitions.filter((t) => t.type === 'initial');
   return (
     initial.length > 0 &&
-    quotientOf(model).archetypes.every((a) =>
+    quotientOf(model).archetypes.filter(actsInJira).every((a) =>
       initial.every((t) => evalTransition(model, t, factsFor(a.representative, projectKey, start)) === Tri.FALSE),
     )
   );

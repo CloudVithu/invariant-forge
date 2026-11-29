@@ -320,7 +320,9 @@ export async function decideTransition(
   if (transitions.length === 0) return block('this transition is not part of the verified governance model. The model needs to be refreshed.');
   let judged = model;
   let earlier = verified;
-  let actor = buildQuotient(model).archetypeOf(actorAccountId);
+  // Somebody listed only so that a linked page could be checked was never read as a Jira user.
+  const pageReaderOnly = model.users.some((u) => u.accountId === actorAccountId && u.kind === 'page-reader');
+  let actor = pageReaderOnly ? undefined : buildQuotient(model).archetypeOf(actorAccountId);
   if (!actor && actorLoader) {
     let person: PrincipalUser;
     try {
@@ -331,7 +333,7 @@ export async function decideTransition(
       );
     }
     // A copy for this one decision. A verification made without this person says nothing about them.
-    judged = { ...model, users: [...model.users, person] };
+    judged = { ...model, users: [...model.users.filter((u) => u.accountId !== actorAccountId), person] };
     earlier = undefined;
     actor = buildQuotient(judged).archetypeOf(actorAccountId);
     // Jira let this person try the step. If what the scan read gives them no way to, something changed since,
@@ -371,7 +373,7 @@ export async function decideTransition(
 }
 
 /** Why this issue's own history stops the actor approving it, or null when it does not. */
-async function historyReason(model: GovernanceModel, load: (issueKey: string) => Promise<IssueHistory>, issueKey: string, actorAccountId: string): Promise<string | null> {
+export async function historyReason(model: GovernanceModel, load: (issueKey: string) => Promise<IssueHistory>, issueKey: string, actorAccountId: string): Promise<string | null> {
   let history: IssueHistory;
   try {
     history = await load(issueKey);

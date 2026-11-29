@@ -48,7 +48,7 @@ export function exitGates(model: GovernanceModel, statusId: string, projectKey: 
   if (!status || exits.length === 0) return null;
   const override = status.transitionAllowedGroupsOverride ?? null;
   const all = [...situations(model, projectKey, statusId)];
-  const users = model.users.map((user): GateUser => {
+  const users = model.users.filter((u) => u.kind !== 'page-reader').map((user): GateUser => {
     const facts = all.map((s): Facts => ({ ...s, user }));
     return {
       accountId: user.accountId,
@@ -107,7 +107,7 @@ export function whyMissed(v: Violation, model: GovernanceModel): Explanation {
     }
     const locks = gates.override ? 'Status Override, Transition Guard and Permission Scheme' : 'Transition Guard and Permission Scheme';
     return {
-      headline: `Syntactic out-degree = ${v.outDegree} (passes WL008 dead-end lint)${gates.empty ? `, yet no user passes the ${locks} together, so 0/${model.users.length} users can exit` : ', yet nobody who arrives can leave'}`,
+      headline: `Syntactic out-degree = ${v.outDegree} (passes WL008 dead-end lint)${gates.empty ? `, yet no user passes the ${locks} together, so 0/${model.users.filter((u) => u.kind !== 'page-reader').length} users can exit` : ', yet nobody who arrives can leave'}`,
       body: gates.empty
         ? `An exit is drawn from "${gates.statusName}" (${gates.exits.map((e) => `"${e.name}"`).join(', ')}), so a linter counting arrows is satisfied. Each lock opens for somebody or is open to all, but no one person opens them together.`
         : `Somebody could pass every lock in the right circumstances, but no reachable state of an issue in "${gates.statusName}" puts them in those circumstances.`,

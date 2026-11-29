@@ -33,6 +33,8 @@ export interface ScanOptions {
   confluencePageIds?: string[];
   /** Group names that mark their members as external; matched case-insensitively. */
   contractorGroupPattern?: RegExp;
+  /** The account running the scan. It is listed even when nothing the scan reads would bring it in. */
+  scannedBy?: string;
 }
 
 export interface LiveGrant {
@@ -52,6 +54,8 @@ export interface LiveSource {
   /** False when some project's workflow could not be determined. */
   projectListComplete: boolean;
   confluencePageIds: string[];
+  /** Kept so that a later rescan lists the same person, and an unchanged site compares equal. */
+  scannedBy?: string;
   grants: LiveGrant[];
   groupIds: Record<string, string>;
   roleIds: Record<string, string>;
@@ -70,6 +74,7 @@ const MAX_PROJECTS = 25;
 const MAX_GROUPS = 60;
 const MAX_USERS = 2000;
 const MAX_ADMIN_GROUPS = 10;
+const MAX_ACCOUNT_LOOKUPS = 100;
 export const SYNTHETIC_USER_ID = 'invariant:any-other-licensed-user';
 const MODELED: PermissionKey[] = ['BROWSE_PROJECTS', 'EDIT_ISSUES', 'TRANSITION_ISSUES', 'ASSIGN_ISSUES'];
 
@@ -209,6 +214,18 @@ function deriveRequiredPaths(model: GovernanceModel, projectKey: string, contrac
     for (const s of model.statuses) if (s.editable) consider(holder.parameter!, s.id, s.id, 6);
   }
   return [...found.values()];
+}
+
+/** The account's type and name, or null when Jira does not clearly say what it is. */
+async function readAccount(api: ProductApi, accountId: string): Promise<{ accountType: 'atlassian' | 'app' | 'customer'; displayName: string | null } | null> {
+  try {
+    const reply = await jira(api, route`/rest/api/3/user?accountId=${accountId}`);
+    const data = reply.ok ? reply.data : null;
+    if (data?.accountId !== accountId || !['atlassian', 'app', 'customer'].includes(data.accountType)) return null;
+    return { accountType: data.accountType, displayName: typeof data.displayName === 'string' && data.displayName ? data.displayName : null };
+  } catch {
+    return null;
+  }
 }
 
 export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: ProductApi = asUserApi()): Promise<LiveScanResult> {
@@ -398,12 +415,15 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     if (r.ruleKey === 'system:user-is-account') parameterList(r, 'accountId').forEach((a) => explicitAccounts.add(a));
   }
   compiled.statuses.forEach((s) => s.transitionAllowedGroupsOverride?.forEach((g) => groupNames.add(g)));
-  exposure?.links.forEach((l) => l.allowedGroups.forEach((g) => groupNames.add(g)));
   catalog.groups.filter((g) => contractorPattern.test(g.name)).forEach((g) => groupNames.add(g.name));
   groupNames.delete(NOBODY_GROUP);
 
   const users = new Map<string, PrincipalUser>();
   const customers = new Set<string>();
+  /** Accounts something in Jira brings in. The rest are here only as readers of a linked page. */
+  const jiraAccounts = new Set<string>();
+  /** Accounts a group listing described. Those listings carry the account type, and apps are left out of them. */
+  const typedAccounts = new Set<string>();
   const personFor = (accountId: string, displayName = accountId): PrincipalUser => {
     let u = users.get(accountId);
     if (!u) users.set(accountId, (u = { accountId, displayName, groups: [], projectRoles: {} }));
@@ -430,6 +450,7 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
       for (const actor of reply.data.actors ?? []) {
         if (actor.actorUser?.accountId) {
           const u = personFor(actor.actorUser.accountId, actor.displayName);
+          jiraAccounts.add(u.accountId);
           (u.projectRoles[key] ??= []).push(role);
         } else if (actor.actorGroup) {
           const name = actor.actorGroup.name ?? groupNameById.get(actor.actorGroup.groupId);
@@ -440,6 +461,10 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     },
   );
   roleActorGroups.forEach((a) => groupNames.add(a.group));
+  // Everything gathered so far comes from Jira. A group that only a linked page names says who reads the page.
+  const jiraGroupNames = new Set(groupNames);
+  exposure?.links.forEach((l) => l.allowedGroups.forEach((g) => groupNames.add(g)));
+  groupNames.delete(NOBODY_GROUP);
 
   const sortedGroups = [...groupNames].sort();
   if (sortedGroups.length > MAX_GROUPS) {
@@ -451,6 +476,8 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     if (truncated) gap('GROUP_MEMBERS_TRUNCATED', `Group ${name} has more members than were read.`, true);
     for (const m of members) {
       const u = addMember(m);
+      typedAccounts.add(m.accountId);
+      if (jiraGroupNames.has(name)) jiraAccounts.add(m.accountId);
       if (!u.groups.includes(name)) u.groups.push(name);
       for (const a of roleActorGroups) {
         if (a.group !== name) continue;
@@ -459,7 +486,10 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
       }
     }
   }
-  explicitAccounts.forEach((a) => personFor(a));
+  explicitAccounts.forEach((a) => {
+    personFor(a);
+    jiraAccounts.add(a);
+  });
   if (needsProjectLead) {
     for (const c of selected) {
       const lead = c.project.lead?.accountId;
@@ -468,6 +498,7 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
         continue;
       }
       const u = personFor(lead);
+      jiraAccounts.add(lead);
       (u.projectRoles[c.project.key] ??= []).push(PROJECT_LEAD_ROLE);
     }
   }
@@ -484,6 +515,35 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     readers.filter((r) => !r.known).forEach((r) => (r.u.clearedForPhiAndFinancials = false));
     return { ...link, attachedToConfidentialFlow: secured, allowedGroups: [...link.allowedGroups, ...readers.map((r) => r.name)] };
   });
+
+  // After the page readers, so that listing the scanner changes nothing about how a reader was judged.
+  if (options.scannedBy) {
+    personFor(options.scannedBy);
+    jiraAccounts.add(options.scannedBy);
+  }
+  for (const u of users.values()) if (!jiraAccounts.has(u.accountId)) u.kind = 'page-reader';
+
+  // Roles, grants and rules give an account id and little else. Jira says what kind of account each is.
+  const unlisted = [...jiraAccounts].filter((id) => users.has(id) && !typedAccounts.has(id)).sort();
+  let unconfirmed = Math.max(0, unlisted.length - MAX_ACCOUNT_LOOKUPS);
+  await mapLimit(unlisted.slice(0, MAX_ACCOUNT_LOOKUPS), 4, async (accountId) => {
+    const account = await readAccount(api, accountId);
+    if (!account) {
+      unconfirmed++;
+      return;
+    }
+    const u = users.get(accountId)!;
+    if (account.displayName) u.displayName = account.displayName;
+    if (account.accountType === 'app') u.kind = 'app';
+    if (account.accountType === 'customer') customers.add(accountId);
+  });
+  if (unconfirmed > 0) {
+    warnings.push(
+      unconfirmed === 1
+        ? "1 account's type could not be confirmed, so it is checked as a person."
+        : `${unconfirmed} accounts' type could not be confirmed, so they are checked as people.`,
+    );
+  }
 
   // Guest-named groups can hold the very people who run a site. An administrator is not called external
   // on that word alone. Only under the default pattern: a chosen pattern is taken as meant.
@@ -591,6 +651,7 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
       sharedWorkflowProjectKeys: configs.filter((c) => c.workflowId === primary.workflowId && !keys.includes(c.project.key)).map((c) => c.project.key),
       projectListComplete: complete && unreadable.size === 0,
       confluencePageIds: pageIds,
+      ...(options.scannedBy ? { scannedBy: options.scannedBy } : {}),
       grants,
       groupIds: Object.fromEntries([...groupIdByName].filter(([name]) => usedGroups.has(name))),
       roleIds: Object.fromEntries([...roleNameById].filter(([, name]) => roleNames.has(name)).map(([id, name]) => [name, id])),

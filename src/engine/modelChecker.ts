@@ -19,7 +19,7 @@ import {
   type IssueState,
   type Move,
 } from './guardEval';
-import { buildQuotient, canTeammateAct, type ActorArchetype, type PrincipalQuotient } from './quotient';
+import { buildQuotient, canTeammateAct, type ActorArchetype, type PrincipalQuotient, actsInJira } from './quotient';
 import { buildWitness, exposedConfluenceGroups } from './witness';
 
 /**
@@ -104,6 +104,8 @@ export type WarningCode =
   | 'MULTIPLE_WORKFLOWS'
   | 'STATE_LIMIT'
   | 'INPUT_GAP'
+  /** Informational: which app accounts were not reported as people. */
+  | 'APPS_NOT_REPORTED'
   /** Informational: which transitions carry this app's validator. */
   | 'RUNTIME_GATE';
 
@@ -226,6 +228,7 @@ function colleaguesOf(q: PrincipalQuotient, own: ActorArchetype, candidate: Prin
   const ownNeeded = Math.max(1, distinct - 1);
   const colleagues: PrincipalUser[] = [];
   for (const a of q.archetypes) {
+    if (!actsInJira(a)) continue;
     if (a.sig !== own.sig) colleagues.push(a.representative);
     else colleagues.push(...a.sampleMembers.filter((u) => u.accountId !== candidate.accountId).slice(0, ownNeeded));
   }
@@ -235,6 +238,19 @@ function colleaguesOf(q: PrincipalQuotient, own: ActorArchetype, candidate: Prin
 /** Approving and deploying are the steps INV-ESC-02 keeps external people out of. */
 export const isPrivilegedStep = (t: WorkflowTransitionSpec): boolean => t.transitionClass === 'approve' || t.transitionClass === 'deploy';
 export const escalationDescription = (t: WorkflowTransitionSpec): string => `An external contractor can execute ${t.transitionClass} transition "${t.name}".`;
+
+const APP_NAMES_SHOWN = 12;
+
+function appsNote(model: GovernanceModel): string | null {
+  const names = model.users.filter((u) => u.kind === 'app').map((u) => u.displayName).sort();
+  if (names.length === 0) return null;
+  const shown = names.slice(0, APP_NAMES_SHOWN).join(', ') + (names.length > APP_NAMES_SHOWN ? ` and ${names.length - APP_NAMES_SHOWN} more` : '');
+  const one = names.length === 1;
+  return (
+    `${names.length} app account${one ? ' has' : 's have'} access here (${shown}). ${one ? 'It counts' : 'They count'} when checking whether work can move, ` +
+    `but ${one ? 'is' : 'are'} not reported as people who could break a rule. Whether an app's own automation could misuse a step is not checked.`
+  );
+}
 
 /** Deadlock and resolution always have statuses to apply to; the other three need something specific. */
 function emptyChecksOf(model: GovernanceModel, fired: Set<string>, violations: Violation[]): UntestedCheck[] {
@@ -248,7 +264,7 @@ function emptyChecksOf(model: GovernanceModel, fired: Set<string>, violations: V
   }
   if (!canTake(isPrivilegedStep)) {
     empty.push({ invariant: 'INV-ESC-02', reason: 'No step the app recognises as an approval or deployment can be taken.' });
-  } else if (!model.users.some((u) => u.isExternalContractor)) {
+  } else if (!model.users.some((u) => u.isExternalContractor && !u.kind)) {
     empty.push({ invariant: 'INV-ESC-02', reason: 'Nobody read into this model is identified as external.' });
   }
   if (!securityConfigured(model) && !model.confluenceLinks.some((l) => l.attachedToConfidentialFlow)) {
@@ -828,6 +844,8 @@ function staticFindings(model: GovernanceModel): { violations: Violation[]; warn
   for (const gap of model.inputGaps ?? []) warnings.push({ code: 'INPUT_GAP', message: gap.message });
   const note = runtimeGateNote(model);
   if (note) warnings.push({ code: 'RUNTIME_GATE', message: note });
+  const apps = appsNote(model);
+  if (apps) warnings.push({ code: 'APPS_NOT_REPORTED', message: apps });
   const workflows = [...new Set(model.projects.map((p) => p.workflowId))];
   if (workflows.length > 1) {
     warnings.push({
@@ -854,13 +872,14 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
   let explored = 0;
   let complete = true;
 
-  const candidates = options.candidates === 'all' ? model.users : q.archetypes.map((a) => a.representative);
+  // Apps are explored too, so that stuck work and the other status-level findings are what they always were.
+  const candidates = (options.candidates === 'all' ? model.users : q.archetypes.map((a) => a.representative)).filter((u) => u.kind !== 'page-reader');
   search: for (const context of projectContexts(model, q)) {
     for (const candidate of candidates) {
       const own = q.archetypeOf(candidate.accountId)!;
       const colleagues =
         options.environment === 'all'
-          ? model.users.filter((u) => u.accountId !== candidate.accountId)
+          ? model.users.filter((u) => u.accountId !== candidate.accountId && u.kind !== 'page-reader')
           : colleaguesOf(q, own, candidate, relevant);
       const run = new Exploration(model, [candidate, ...colleagues], own, context.projectKey, relevant, maxStates - explored, deadline);
       run.run();
@@ -871,6 +890,8 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
       creationUnproven ||= run.creationUnproven;
 
       for (const { finding, node, move } of run.findings.values()) {
+        // A finding tied to one class says that somebody in it could break a rule. That is about people.
+        if (candidate.kind === 'app' && finding.subject.archetypeId) continue;
         const path = node >= 0 ? run.pathTo(node) : { startNode: -1, moves: [] };
         const moves = move ? [...path.moves, move] : path.moves;
         const known = found.get(finding.key);
@@ -967,7 +988,7 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
 function teammateCanPerform(model: GovernanceModel, q: PrincipalQuotient, own: ActorArchetype, projectKey: string | null, transitionId: string): boolean {
   const t = model.transitions.find((x) => x.id === transitionId)!;
   const statusIds = t.type === 'global' ? model.statuses.map((s) => s.id) : t.fromStatusIds;
-  return canTeammateAct(q.archetypes, own, (a) =>
+  return canTeammateAct(q.archetypes.filter(actsInJira), own, (a) =>
     statusIds.some((statusId) =>
       evalTransition(model, t, {
         user: a.representative,

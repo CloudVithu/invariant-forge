@@ -76,6 +76,9 @@ export function buildQuotient(model: GovernanceModel): PrincipalQuotient {
   const accountBit = new Map(references.accountIds.map((a) => [a, width++]));
   const contractorBit = width++;
   const clearedBit = width++;
+  // Added only where something needs them, so a model of people alone keeps the signatures it had.
+  const appBit = model.users.some((u) => u.kind === 'app') ? width++ : -1;
+  const readerBit = model.users.some((u) => u.kind === 'page-reader') ? width++ : -1;
 
   const bits = new Uint8Array(width);
   const classes = new Map<string, { members: number; samples: PrincipalUser[] }>();
@@ -97,6 +100,8 @@ export function buildQuotient(model: GovernanceModel): PrincipalQuotient {
     if (own !== undefined) bits[own] = 1;
     if (user.isExternalContractor) bits[contractorBit] = 1;
     if (user.clearedForPhiAndFinancials) bits[clearedBit] = 1;
+    if (user.kind === 'app') bits[appBit] = 1;
+    if (user.kind === 'page-reader') bits[readerBit] = 1;
 
     const sig = bits.join('');
     sigOf.set(user.accountId, sig);
@@ -136,6 +141,9 @@ export function buildQuotient(model: GovernanceModel): PrincipalQuotient {
     archetypeOf: (accountId) => bySig.get(sigOf.get(accountId) ?? ''),
   };
 }
+
+/** Whether this class takes any part in Jira: everybody but those listed only as readers of a linked page. */
+export const actsInJira = (a: ActorArchetype): boolean => a.representative.kind !== 'page-reader';
 
 /**
  * Whether somebody other than one given member of `actor` can act: a second member of the same class,

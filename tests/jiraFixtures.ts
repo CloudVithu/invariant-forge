@@ -111,6 +111,10 @@ export function mockSite(o: SiteOptions = {}) {
       body: { permissions: Object.fromEntries(['ADMINISTER', 'ADMINISTER_PROJECTS', 'BROWSE_PROJECTS'].map((k) => [k, { key: k, havePermission: k === 'ADMINISTER' ? (o.admin ?? true) : true }])) },
     },
     'GET /rest/api/3/myself': { body: { accountId: 'acc-admin', displayName: 'Site Admin' } },
+    'GET /rest/api/3/user': (_c, url) => {
+      const accountId = url.searchParams.get('accountId')!;
+      return { body: { accountId, accountType: 'atlassian', displayName: accountId, active: true } };
+    },
     'GET /rest/api/3/project/search': (_c, url) => {
       const keys = url.searchParams.getAll('keys');
       return page(keys.length ? PROJECTS.filter((p) => keys.includes(p.key)) : PROJECTS, url);

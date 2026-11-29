@@ -43,6 +43,7 @@ An MCP client is outside Atlassian, so a user who connects one sends those resul
 | From | What |
 |---|---|
 | Jira configuration | Projects, workflows, statuses, permission schemes, roles, security levels, groups and their members, field and resolution lists |
+| Single accounts, during a scan | Account type and display name (`GET /rest/api/3/user`, as the user, who needs Browse users and groups), for at most 100 accounts that a role, a permission, a rule or the project lead names and no group listing described, including the person scanning where no listing did |
 | A Jira issue | Status, security level, assignee, reporter, creator, project, remote links, and change history |
 | Confluence | Title, space and restriction state of linked or named pages, and space permissions |
 
@@ -57,7 +58,7 @@ The app does not request issue summaries, descriptions, comments or attachments,
 | `validator-mode:<project>` | `enforce-closed` or `audit-open` | Whole site |
 | `privacy:registry` | Account IDs that own stored data and when it was retrieved, the projects with an enforced model, and the cycle's own timestamps | The app only |
 
-Models from a live scan contain **personal data**: account IDs, display names, group names, project roles, and an inferred contractor and clearance flag. Contractor status is inferred from group names and account type. It can be wrong and should be reviewed. Blueprint people are invented and are never reported. Every per-account key also contains its owner's account ID, whatever model it holds.
+Models from a live scan contain **personal data**: account IDs, display names, group names, project roles, and an inferred contractor and clearance flag. Contractor status is inferred from group names and account type. It can be wrong and should be reviewed. A scan's model also lists the person who ran it, and labels app accounts and people who appear only as readers of a linked Confluence page. Blueprint people are invented and are never reported. Every per-account key also contains its owner's account ID, whatever model it holds.
 
 Per-account keys are built from the account ID in the Forge invocation context, never from a request, so one user's calls cannot name another user's keys. The per-project keys are shared on purpose: they are what the site enforces.
 

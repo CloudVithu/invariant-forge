@@ -431,7 +431,7 @@ export async function buildJiraPatchPreviewAndApply(
   try {
     if (!(await verifyCallerPermissions(api)).isJiraAdmin) return refuse('Applying a workflow change needs the Administer Jira permission.');
     if (workflowKnobs.length === 0) return refuse('Nothing in this patch can be applied automatically; follow the manual operations.');
-    const rescan = () => scanLiveJiraGovernance({ projectKeys: source.projectKeys, confluencePageIds: source.confluencePageIds }, api);
+    const rescan = () => scanLiveJiraGovernance({ projectKeys: source.projectKeys, confluencePageIds: source.confluencePageIds, scannedBy: source.scannedBy }, api);
     const fresh = await rescan();
     if (fresh.source.workflowId !== source.workflowId || governanceOf(fresh.model) !== governanceOf(baseModel)) {
       return refuse('The live configuration changed since it was scanned. Scan again and re-run the repair.');

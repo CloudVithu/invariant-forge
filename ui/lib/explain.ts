@@ -100,16 +100,16 @@ export function whyMissed(v: Violation, model: GovernanceModel): Explanation {
     const gates = v.subject.statusId ? exitGates(model, v.subject.statusId, v.replay?.projectKey ?? v.projectKeys[0] ?? null) : null;
     if (!gates || !v.missedBySyntacticLinter) {
       return {
-        headline: 'A linter sees the missing exit, but not whether anyone gets here',
-        body: `Reaching "${status(v.subject.statusId)}" takes ${steps.length} permitted steps by different people. The trace proves that run exists, so the dead end is not hypothetical.`,
+        headline: 'A missing way out is easy to see; whether work ever gets there is not',
+        body: `Reaching "${status(v.subject.statusId)}" takes ${steps.length} permitted steps by different people. These settings allow every one of those steps, so work really can get stuck there.`,
         gates,
       };
     }
     const locks = gates.override ? 'Status Override, Transition Guard and Permission Scheme' : 'Transition Guard and Permission Scheme';
     return {
-      headline: `Syntactic out-degree = ${v.outDegree} (passes WL008 dead-end lint)${gates.empty ? `, yet no user passes the ${locks} together, so 0/${model.users.filter((u) => u.kind !== 'page-reader').length} users can exit` : ', yet nobody who arrives can leave'}`,
+      headline: gates.empty ? 'The diagram shows a way out, but nobody can use it' : 'The diagram shows a way out, but nobody who gets here can use it',
       body: gates.empty
-        ? `An exit is drawn from "${gates.statusName}" (${gates.exits.map((e) => `"${e.name}"`).join(', ')}), so a linter counting arrows is satisfied. Each lock opens for somebody or is open to all, but no one person opens them together.`
+        ? `An exit is drawn from "${gates.statusName}" (${gates.exits.map((e) => `"${e.name}"`).join(', ')}), so a check that only counts arrows passes it (out-degree ${v.outDegree}). Each lock, ${locks}, opens for somebody or is open to all, but no one person can open them together: 0 of ${model.users.filter((u) => u.kind !== 'page-reader').length} users can leave.`
         : `Somebody could pass every lock in the right circumstances, but no reachable state of an issue in "${gates.statusName}" puts them in those circumstances.`,
       gates,
     };
@@ -117,12 +117,12 @@ export function whyMissed(v: Violation, model: GovernanceModel): Explanation {
 
   if (v.goal.kind === 'sod' || v.goal.kind === 'escalation') {
     const who = model.users.find((u) => u.accountId === candidate)?.displayName ?? 'One person';
-    const rule = v.goal.kind === 'sod' ? 'one person submitting and approving' : 'a contractor taking a privileged step';
+    const rule = v.goal.kind === 'sod' ? 'one person submitting and approving' : 'an external person approving or deploying';
     if (write >= 0) {
       const field = v.replay?.moves[write]?.kind === 'assign' ? 'assignee' : 'approver';
       return {
         headline: `Step ${write + 1} writes the ${field} field, and step ${steps.length} turns that value into authority`,
-        body: `A permission matrix lists edit rights and approval rights separately, and both look reasonable. Only following the run shows the composition: editing in "${steps[write].fromStatus}" is allowed (${steps[write].enablingClause}), and "${last?.actionLabel}" then accepts ${who} because they are ${last?.enablingClause.split('; ').filter((c) => !c.startsWith(GATE_CLAUSE_PREFIX)).at(-1)}.${
+        body: `A permission table lists edit rights and approval rights separately, and both look reasonable. Only following the steps in order shows the problem: editing in "${steps[write].fromStatus}" is allowed (${steps[write].enablingClause}), and "${last?.actionLabel}" then accepts ${who} because they are ${last?.enablingClause.split('; ').filter((c) => !c.startsWith(GATE_CLAUSE_PREFIX)).at(-1)}.${
           v.teammateCanAct ? ' A different colleague could have approved, so the control looks satisfiable on paper.' : ''
         }`,
         gates: null,
@@ -130,8 +130,8 @@ export function whyMissed(v: Violation, model: GovernanceModel): Explanation {
     }
     const first = v.goal.kind === 'sod' ? steps.find((s, i) => mine(i) && model.transitions.find((t) => t.id === s.transitionId)?.transitionClass === 'submit') : undefined;
     return {
-      headline: `Every single grant is legitimate; the overlap held by ${who} is not`,
-      body: `A static matrix checks one permission at a time and passes each one. ${first ? `${who} may "${first.actionLabel}" (${first.enablingClause}) and may "${last?.actionLabel}" (${last?.enablingClause}).` : `${who} may "${last?.actionLabel}" through: ${last?.enablingClause}.`} Catching ${rule} needs the same identity followed across the whole run, in each project's own roles.`,
+      headline: `Each permission looks fine on its own; ${who} holding them together is the problem`,
+      body: `A table that checks one permission at a time passes each one. ${first ? `${who} may "${first.actionLabel}" (${first.enablingClause}) and may "${last?.actionLabel}" (${last?.enablingClause}).` : `${who} may "${last?.actionLabel}" through: ${last?.enablingClause}.`} Catching ${rule} needs the same identity followed across all the steps, in each project's own roles.`,
       gates: null,
     };
   }
@@ -139,32 +139,32 @@ export function whyMissed(v: Violation, model: GovernanceModel): Explanation {
   switch (v.goal.kind) {
     case 'creationBlocked':
       return {
-        headline: 'The create step is drawn, but its guard admits nobody',
-        body: 'A linter sees an initial transition and stops there. Evaluating its condition for every class of user shows that none of them can create an issue.',
+        headline: 'The create step is drawn, but its condition lets nobody through',
+        body: 'The diagram has a first transition, so it looks complete. Testing its condition for every group of users shows that none of them can create an issue.',
         gates: null,
       };
     case 'confluence':
       return {
-        headline: 'The leak is outside Jira, so no Jira permission report contains it',
+        headline: 'The leak is outside Jira, so a Jira permission report does not show it',
         body: `The security level on the issue is never bypassed. The same information is read from a linked Confluence page instead, because ${last?.enablingClause ?? 'its viewers include uncleared people'}. Checking each product separately passes both.`,
         gates: null,
       };
     case 'admit':
       return {
         headline: 'The security level is never edited; its membership changes by itself',
-        body: `The level admits a dynamic holder (${v.goal.holder}), so "${last?.actionLabel}" hands an uncleared person access without touching any scheme. A permission matrix shows "${v.goal.holder}" as a harmless label, not as whoever it names at the time.`,
+        body: `The level admits a dynamic holder (${v.goal.holder}), so "${last?.actionLabel}" hands an uncleared person access without touching any scheme. A permission table shows "${v.goal.holder}" as a harmless label, not as whoever it names at the time.`,
         gates: null,
       };
     case 'securityDrop':
       return {
         headline: 'A post function removes the protection as a side effect',
-        body: `"${last?.actionLabel}" is an ordinary, permitted transition. Its post function clears the security level after ${steps.length} steps, which a permission matrix does not model because no permission changes.`,
+        body: `"${last?.actionLabel}" is an ordinary, permitted transition. Its post function clears the security level after ${steps.length} steps, which a permission table does not show because no permission changes.`,
         gates: null,
       };
     default:
       return {
         headline: 'Status and resolution live in different places and drift apart over a run',
-        body: `After step ${steps.length}, "${last?.actionLabel}" leaves "${last?.toStatus}" with its resolution ${v.goal.kind === 'integrity' && v.goal.mode === 'resolvedActive' ? 'still set' : 'unset'}. A linter looks at one transition at a time, and the value was decided by an earlier step${v.goal.kind === 'integrity' && v.goal.mode === 'resolvedActive' ? '' : ' or never set at all'}.`,
+        body: `After step ${steps.length}, "${last?.actionLabel}" leaves "${last?.toStatus}" with its resolution ${v.goal.kind === 'integrity' && v.goal.mode === 'resolvedActive' ? 'still set' : 'unset'}. Looking at one transition at a time misses this, because the value was decided by an earlier step${v.goal.kind === 'integrity' && v.goal.mode === 'resolvedActive' ? '' : ' or never set at all'}.`,
         gates: null,
       };
   }

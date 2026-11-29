@@ -1,24 +1,27 @@
 import type { InvariantId, VerificationResult } from '../../src/engine/modelChecker';
 import type { WorkingMeta } from '../../src/services/actions';
-import type { GovernanceModel } from '../../src/types/governance';
+import { STAND_IN_ACCOUNT_ID, type GovernanceModel } from '../../src/types/governance';
 
 export interface InvariantInfo {
   id: InvariantId;
   name: string;
+  /** What the check means, for a reader who does not know the notation. */
+  plain: string;
   /** What the checker establishes, in CTL over the product automaton. */
   formulas: string[];
 }
 
 export const INVARIANTS: InvariantInfo[] = [
-  { id: 'INV-SOD-01', name: 'Segregation of duties', formulas: ['for all users u: AG not (submitted(u) and approved(u))'] },
-  { id: 'INV-ESC-02', name: 'No contractor escalation', formulas: ['for all contractors u: AG not (executes(u, approve) or executes(u, deploy))'] },
-  { id: 'INV-DLK-03', name: 'Deadlock freedom', formulas: ['for all statuses s outside DONE: AG (at(s) implies EF not at(s))', 'for at least one user u: enabled(u, create)'] },
+  { id: 'INV-SOD-01', name: 'Segregation of duties', plain: 'Nobody can both submit and approve the same item.', formulas: ['for all users u: AG not (submitted(u) and approved(u))'] },
+  { id: 'INV-ESC-02', name: 'No contractor escalation', plain: 'Nobody identified as external can approve or deploy.', formulas: ['for all contractors u: AG not (executes(u, approve) or executes(u, deploy))'] },
+  { id: 'INV-DLK-03', name: 'Deadlock freedom', plain: 'Work cannot get stuck, and somebody can create it.', formulas: ['for all statuses s outside DONE: AG (at(s) implies EF not at(s))', 'for at least one user u: enabled(u, create)'] },
   {
     id: 'INV-PHI-04',
     name: 'Confidentiality',
+    plain: 'Confidential items and their linked pages stay with cleared people.',
     formulas: ['for all uncleared users u: AG (confidential implies not views(u))', 'AG (confidential implies AX confidential)', 'for all linked pages p: every viewer of p is cleared'],
   },
-  { id: 'INV-INT-05', name: 'Resolution integrity', formulas: ['AG (status is DONE if and only if resolution is set)'] },
+  { id: 'INV-INT-05', name: 'Resolution integrity', plain: 'Done items have a resolution, and unfinished items do not.', formulas: ['AG (status is DONE if and only if resolution is set)'] },
 ];
 
 export const FRAMEWORK_MAP: Array<{ framework: string; control: string; invariants: InvariantId[] }> = [
@@ -36,20 +39,40 @@ export function untestedChecks(result: VerificationResult): Map<InvariantId, 'no
   ]);
 }
 
-/** A control is offered as evidence only when every check listed for it was tested: part of one proves a different thing. */
-export function evidenceFor(result: VerificationResult): typeof FRAMEWORK_MAP {
+export const MAPPING_NOTE = 'This is our own matching of checks to controls. No auditor has reviewed it, and it is not a finding of compliance.';
+
+type Shortfall = 'found problems' | 'nothing to check' | 'assumed' | 'not established';
+
+/** Why each check that was not both tested and passed falls short. */
+function shortfalls(model: GovernanceModel, result: VerificationResult): Map<InvariantId, Shortfall> {
   const untested = untestedChecks(result);
-  return FRAMEWORK_MAP.filter((f) => f.invariants.every((i) => !untested.has(i)));
+  // A stopped search, or something unread that could hide a problem, leaves a clean row meaning nothing.
+  const unfinished = !result.complete || model.inputGaps?.some((g) => g.blocksProof) === true;
+  const exitUnproven = result.warnings.some((w) => w.code === 'PROGRESS_UNDECIDABLE');
+  const short = new Map<InvariantId, Shortfall>();
+  for (const { id } of INVARIANTS) {
+    const reason = untested.get(id);
+    if (result.violations.some((v) => v.invariant === id)) short.set(id, 'found problems');
+    else if (reason) short.set(id, reason);
+    else if (unfinished || (id === 'INV-DLK-03' && exitUnproven)) short.set(id, 'not established');
+  }
+  return short;
+}
+
+/** A control is listed only when every check named for it was tested and passed. */
+export function evidenceFor(model: GovernanceModel, result: VerificationResult): typeof FRAMEWORK_MAP {
+  const short = shortfalls(model, result);
+  return FRAMEWORK_MAP.filter((f) => f.invariants.every((i) => !short.has(i)));
 }
 
 /** The controls left out, each with the checks that kept it out. */
-export function evidenceNotShown(result: VerificationResult): Array<{ framework: string; control: string; because: string }> {
-  const untested = untestedChecks(result);
+export function evidenceNotShown(model: GovernanceModel, result: VerificationResult): Array<{ framework: string; control: string; because: string }> {
+  const short = shortfalls(model, result);
   const name = (id: InvariantId) => INVARIANTS.find((i) => i.id === id)!.name;
-  return FRAMEWORK_MAP.filter((f) => f.invariants.some((i) => untested.has(i))).map(({ framework, control, invariants }) => ({
+  return FRAMEWORK_MAP.filter((f) => f.invariants.some((i) => short.has(i))).map(({ framework, control, invariants }) => ({
     framework,
     control,
-    because: invariants.filter((i) => untested.has(i)).map((i) => `${name(i)} (${untested.get(i)})`).join(', '),
+    because: invariants.filter((i) => short.has(i)).map((i) => `${name(i)} (${short.get(i)})`).join(', '),
   }));
 }
 
@@ -74,7 +97,8 @@ export function certificateDocument(model: GovernanceModel, result: Verification
       title: model.title,
       framework: model.framework,
       projects: model.projects.map((p) => p.projectKey),
-      principals: model.users.filter((u) => !u.kind).length,
+      principals: model.users.filter((u) => !u.kind && u.accountId !== STAND_IN_ACCOUNT_ID).length,
+      includesStandInForOtherUsers: model.users.some((u) => u.accountId === STAND_IN_ACCOUNT_ID),
       apps: model.users.filter((u) => u.kind === 'app').length,
       pageReaders: model.users.filter((u) => u.kind === 'page-reader').length,
       statuses: model.statuses.length,
@@ -85,8 +109,9 @@ export function certificateDocument(model: GovernanceModel, result: Verification
     nothingToCheck: result.emptyChecks,
     assumed: result.assumedChecks,
     warnings: result.warnings,
-    supports: evidenceFor(result),
-    controlsNotShown: evidenceNotShown(result),
+    relatedControls: evidenceFor(model, result),
+    relatedControlsNote: MAPPING_NOTE,
+    controlsNotShown: evidenceNotShown(model, result),
     egress: EGRESS_STATEMENT,
   };
 }

@@ -314,7 +314,7 @@ describe('selectModelSource', () => {
   it('does not enforce a model that has blocking gaps', async () => {
     const { call, store } = app({ overrides: { 'GET /rest/api/3/group/member': { status: 403 } } });
     const r = await call('selectModelSource', { source: 'live', projectKeys: ['FIN'] });
-    expect(r.enforcement).toMatchObject({ savedProjects: [], reason: expect.stringMatching(/gap/i) });
+    expect(r.enforcement).toMatchObject({ savedProjects: [], reason: expect.stringMatching(/could not be read.*left unchanged/i) });
     expect(r.verification.certificate).toBeNull();
     expect(store.read('live-model:FIN')).toBeUndefined();
   });
@@ -354,7 +354,7 @@ describe('runMilpRepair and applyMilpRepair', () => {
   it('says there is nothing to apply for a compliant model', async () => {
     const { call } = app();
     await call('selectModelSource', { source: 'clean' });
-    expect(await call('applyMilpRepair')).toMatchObject({ ok: false, error: expect.stringMatching(/no violations were found.*nothing to apply/i) });
+    expect(await call('applyMilpRepair')).toMatchObject({ ok: false, error: expect.stringMatching(/no problems were found.*nothing to apply/i) });
   });
   it('refuses to apply a blueprint to Jira', async () => {
     const { call, store, api } = app();
@@ -514,7 +514,7 @@ describe('getIssueCompliancePanel', () => {
   });
   it('degrades to unverified when Confluence is unreadable', async () => {
     const r = await panel('acc-apr-1', { site: { overrides: { 'GET /wiki/api/v2/pages/111': { status: 403 } } } });
-    expect(r.confluence.pages).toEqual([{ pageId: '111', title: 'Ledger', state: 'UNVERIFIED', exposedGroups: [] }]);
+    expect(r.confluence.pages).toEqual([{ pageId: '111', title: 'Ledger', state: 'UNVERIFIED', exposedGroups: [], reason: 'The app could not read this page or who can open it.' }]);
     expect(r.confluence.warnings.length).toBeGreaterThan(0);
   });
   it('reports a proof certificate for a compliant live configuration', async () => {
@@ -554,6 +554,27 @@ describe('getIssueCompliancePanel', () => {
     const setup = app({ overrides: { 'GET /rest/api/3/user': { body: { accountId: 'acc-outsider', accountType: 'atlassian', displayName: 'Scanning Admin', active: true } } } });
     const r = await setup.call('selectModelSource', { source: 'live', projectKeys: ['FIN'] }, 'acc-outsider');
     expect(r.model.users.map((u: any) => u.accountId)).toContain('acc-outsider');
+  });
+  const pageReadBy = (principals: Array<{ type: string; id: string }>) => ({
+    'GET /wiki/api/v2/spaces/900/permissions': { body: { results: principals.map((principal) => ({ principal, operation: { key: 'read', targetType: 'space' } })) } },
+  });
+  it.each([
+    ['somebody has access individually', pageReadBy([{ type: 'user', id: 'acc-solo' }]), 'People have access individually, and this panel does not check individual people.'],
+    ['a reader cannot be identified', pageReadBy([{ type: 'role', id: 'r1' }]), 'Some who can read it could not be identified.'],
+    ['the page cannot be read', { 'GET /wiki/api/v2/pages/111': { status: 403 } }, 'The app could not read this page or who can open it.'],
+  ])('says why a linked page is unverified when %s', async (_case, overrides, why) => {
+    const r = await panel('acc-apr-1', { site: { overrides } });
+    expect(r.confluence.pages[0].state).toBe('UNVERIFIED');
+    expect(r.confluence.pages[0].reason).toContain(why);
+  });
+  it('says why when the members of a group that can read it cannot be checked', async () => {
+    const r = await panel('acc-apr-1', { model: false, site: { overrides: { 'GET /rest/api/3/group/member': { status: 403 } } } });
+    expect(r.confluence.pages[0]).toMatchObject({ state: 'UNVERIFIED', reason: 'The members of 1 group could not all be checked.' });
+  });
+  it('gives no reason where nothing is unverified', async () => {
+    const r = await panel('acc-apr-1');
+    expect(r.confluence.pages[0].state).not.toBe('UNVERIFIED');
+    expect(r.confluence.pages[0].reason).toBeUndefined();
   });
   it('takes the issue key from the panel context and rejects a malformed one', async () => {
     const setup = app({ overrides: issue('10001') });

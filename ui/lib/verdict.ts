@@ -1,4 +1,4 @@
-import type { InvariantId, VerificationResult } from '../../src/engine/modelChecker';
+import type { InvariantId, VerificationResult, WarningCode } from '../../src/engine/modelChecker';
 import type { PanelPage } from '../../src/resolvers/uiResolver';
 import type { GovernanceModel } from '../../src/types/governance';
 import { INVARIANTS, untestedChecks } from './certificate';
@@ -42,10 +42,10 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
     const certain = conditional < violations.length;
     return {
       tone: 'violated',
-      headline: `VIOLATIONS ${certain ? 'PROVEN' : 'POSSIBLE'} (${violations.length} Counterexample${violations.length === 1 ? '' : 's'})`,
+      headline: certain ? `${plural(violations.length, 'problem')} found` : plural(violations.length, 'possible problem'),
       detail: conditional
-        ? `${conditional} of ${violations.length} depend on a rule or page this app could not fully read.`
-        : 'The configuration allows every one of these runs.',
+        ? `${conditional} of ${violations.length} ${conditional === 1 ? 'depends' : 'depend'} on a rule or page the app could not fully read.`
+        : 'The settings allow every one of these examples.',
       digest: null,
       soundness: null,
       conditional,
@@ -54,8 +54,8 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
   if (certificate && progressUnproven(result)) {
     return {
       tone: 'withheld',
-      headline: 'NO VIOLATIONS FOUND: EXIT NOT GUARANTEED',
-      detail: ['No violation found. That work can always move on is not proven: see the diagnostics.', untestedList(result)].filter(Boolean).join(' '),
+      headline: 'No problems found, but we could not show work can always move on',
+      detail: ['The notes about this check say which step depends on something undecided.', untestedList(result), NOT_COMPLIANCE].filter(Boolean).join(' '),
       digest: certificate.digest,
       soundness: certificate.soundness,
       conditional: 0,
@@ -66,8 +66,8 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
     const partial = tested < TOTAL;
     return {
       tone: partial ? 'withheld' : 'proven',
-      headline: partial ? `NO VIOLATIONS FOUND: ${tested} OF ${TOTAL} CHECKS HAD SOMETHING TO TEST` : `NO VIOLATIONS FOUND IN ${TOTAL} CHECKS`,
-      detail: `${partial ? `${untestedList(result)} The certificate tab says why.` : 'No run of this model breaks any of the five checks.'} ${NOT_COMPLIANCE}`,
+      headline: partial ? `No problems found: ${tested} of ${TOTAL} checks had something to test` : `No problems found in ${TOTAL} checks`,
+      detail: `${partial ? `${untestedList(result)} Certificate and controls says why.` : 'No example in the settings checked breaks any of the five checks.'} ${NOT_COMPLIANCE}`,
       digest: certificate.digest,
       soundness: certificate.soundness,
       conditional: 0,
@@ -76,10 +76,10 @@ export function masterVerdict(model: GovernanceModel, result: VerificationResult
   const blocking = model.inputGaps?.filter((g) => g.blocksProof).length ?? 0;
   return {
     tone: 'withheld',
-    headline: blocking ? 'PROOF WITHHELD: INPUT GAPS' : 'PROOF WITHHELD: SEARCH INCOMPLETE',
+    headline: blocking ? 'Not certified: parts of the settings could not be read' : 'Not certified: the search did not finish',
     detail: blocking
-      ? `${plural(blocking, 'part')} of the configuration could not be read, and could hide a violation.`
-      : 'No violation was found, but the search stopped early, so nothing is certified.',
+      ? `${plural(blocking, 'part')} of the settings could not be read, and could hide a problem.`
+      : 'No problem was found before the search stopped, so nothing is certified.',
     digest: null,
     soundness: null,
     conditional: 0,
@@ -94,14 +94,14 @@ export interface Badge {
 /** One row of the certificate table. */
 export function checkResult(id: InvariantId, result: VerificationResult): Badge & { reason?: string } {
   const found = result.violations.filter((v) => v.invariant === id).length;
-  if (found) return { tone: 'violated', label: `${found} found` };
+  if (found) return { tone: 'violated', label: plural(found, 'problem') };
   const empty = result.emptyChecks.find((e) => e.invariant === id);
   if (empty) return { tone: 'neutral', label: 'Nothing to check', reason: empty.reason };
   const assumed = result.assumedChecks.find((e) => e.invariant === id);
   if (assumed) return { tone: 'withheld', label: 'Assumed, not tested', reason: assumed.reason };
   // Deadlock freedom is the one property a certificate can be issued without establishing.
-  if (id === 'INV-DLK-03' && result.certificate && progressUnproven(result)) return { tone: 'withheld', label: 'Not proven' };
-  if (result.certificate) return { tone: 'proven', label: 'Proven' };
+  if (id === 'INV-DLK-03' && result.certificate && progressUnproven(result)) return { tone: 'withheld', label: 'Not established' };
+  if (result.certificate) return { tone: 'proven', label: 'Passed' };
   if (!result.complete) return { tone: 'withheld', label: 'Not finished' };
   return { tone: result.violations.length ? 'neutral' : 'withheld', label: 'None found' };
 }
@@ -110,25 +110,41 @@ export function checkResult(id: InvariantId, result: VerificationResult): Badge 
 export function allClear(result: VerificationResult): { title: string; detail: string } {
   const tested = testedCount(result);
   return tested === TOTAL
-    ? { title: `No violations found in all ${TOTAL} checks`, detail: 'No run of this model breaks any of the five checks.' }
-    : { title: `No violations found: ${tested} of ${TOTAL} checks had something to test`, detail: untestedList(result) };
+    ? { title: `No problems found in all ${TOTAL} checks`, detail: 'No example in the settings checked breaks any of the five checks.' }
+    : { title: `No problems found: ${tested} of ${TOTAL} checks had something to test`, detail: untestedList(result) };
 }
 
+const WARNING_LABELS: Record<WarningCode, string> = {
+  RUNTIME_GATE: 'Approval gate',
+  APPS_NOT_REPORTED: 'Apps',
+  UNDECIDABLE_RULE: 'Rule not understood',
+  PROGRESS_UNDECIDABLE: 'Way out not shown',
+  VACUOUS_APPROVAL: 'Approval never reached',
+  UNLISTED_CONFLUENCE_VIEWERS: 'Page viewers',
+  MULTIPLE_WORKFLOWS: 'Several workflows',
+  STATE_LIMIT: 'Search stopped',
+  INPUT_GAP: 'Not read',
+};
+export const warningLabel = (code: WarningCode): string => WARNING_LABELS[code];
+
+/** "exact" means every rule in the settings was decided; anything else leaves part of the result conditional. */
+export const soundnessLabel = (soundness: string): string => (soundness === 'exact' ? 'Every rule decided' : 'Partly conditional');
+
 export const scanSavedNotice = (projectKeys: string[]): string =>
-  `Saved this scan for ${projectKeys.join(', ')}. The validator uses it only on transitions where you add it.`;
+  `Saved this scan for ${projectKeys.join(', ')}. The approval gate uses it only on transitions where you add it.`;
 
 export function panelProof(c: PanelCertificate): Badge {
   switch (c.status) {
     case 'PROVEN':
       return c.emptyChecks.length + c.assumedChecks.length
-        ? { tone: 'withheld', label: `No violations found (${TOTAL - c.emptyChecks.length - c.assumedChecks.length} of ${TOTAL} checks)` }
-        : { tone: 'proven', label: 'No violations found' };
+        ? { tone: 'withheld', label: `No problems found (${TOTAL - c.emptyChecks.length - c.assumedChecks.length} of ${TOTAL} checks)` }
+        : { tone: 'proven', label: 'No problems found' };
     case 'VIOLATIONS':
-      return { tone: 'violated', label: plural(c.violationCount, 'violation') };
+      return { tone: 'violated', label: plural(c.violationCount, 'problem') };
     case 'NO_LIVE_MODEL':
       return { tone: 'neutral', label: 'Not scanned yet' };
     case 'INCOMPLETE':
-      return { tone: 'withheld', label: 'Proof incomplete' };
+      return { tone: 'withheld', label: 'Check incomplete' };
   }
 }
 

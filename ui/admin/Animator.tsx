@@ -91,7 +91,7 @@ function Player({ violation, model, step, setStep, playing, setPlaying }: { viol
 
   return (
     <>
-      <div className="transport" role="group" aria-label="Trace playback. Arrow keys move between steps." onKeyDown={onKey}>
+      <div className="transport" role="group" aria-label="Step player. Arrow keys move between steps." onKeyDown={onKey}>
         <button type="button" className="button button-primary" onClick={toggle} disabled={steps.length < 2}>
           <Icon name={playing ? 'pause' : 'play'} />
           {playing ? 'Pause' : 'Play'}
@@ -133,7 +133,7 @@ function Player({ violation, model, step, setStep, playing, setPlaying }: { viol
               <span>Allowed by</span> {current.enablingClause}
             </p>
           </section>
-          <section className="register" aria-label="Symbolic state after this step">
+          <section className="register" aria-label="State after this step">
             <h3>State after this step</h3>
             {registers[step] ? (
               <>
@@ -167,11 +167,11 @@ function Player({ violation, model, step, setStep, playing, setPlaying }: { viol
           </section>
         </div>
       ) : (
-        <p className="hint">{violation.description} This finding holds before any step is taken, so there is no trace to play.</p>
+        <p className="hint">{violation.description} This problem exists before any step is taken, so there is nothing to play.</p>
       )}
 
       <section className="why">
-        <p className="why-title">Why syntactic linters and static permission matrices missed this</p>
+        <p className="why-title">Why reading the settings one at a time can miss this</p>
         <h3>{why.headline}</h3>
         <p>{why.body}</p>
         {why.gates && why.gates.empty && <LockTable gates={why.gates} />}
@@ -214,7 +214,7 @@ export function Animator({ model, verification, onShowCertificate, onLoadBluepri
   return (
     <div className="split">
       <aside className="findings card" aria-labelledby={heading}>
-        <h2 id={heading}>{violations.length ? plural(violations.length, 'counterexample') : 'Counterexamples'}</h2>
+        <h2 id={heading}>{violations.length ? plural(violations.length, 'problem') : 'Problems'}</h2>
         {violations.length > 0 ? (
           <ul>
             {violations.map((v) => (
@@ -236,7 +236,7 @@ export function Animator({ model, verification, onShowCertificate, onLoadBluepri
                         {p}
                       </span>
                     ))}
-                    {v.conditional && <Pill tone="withheld">Conditional</Pill>}
+                    {v.conditional && <Pill tone="withheld">Possible</Pill>}
                   </span>
                 </button>
               </li>
@@ -248,9 +248,9 @@ export function Animator({ model, verification, onShowCertificate, onLoadBluepri
             <p className="all-proven-title">{allClear(verification).title}</p>
             <p>{allClear(verification).detail}</p>
             <button type="button" className="button button-primary" onClick={onShowCertificate}>
-              Inspect the certificate
+              Open Certificate and controls
             </button>
-            <p className="hint">To see a counterexample, load a blueprint with planted defects.</p>
+            <p className="hint">To see example problems, load an example with planted mistakes.</p>
             <div className="button-row">
               {(['sox', 'hipaa', 'fda'] as const).map((id) => (
                 <button key={id} type="button" className="button" onClick={() => onLoadBlueprint(id)}>
@@ -262,13 +262,13 @@ export function Animator({ model, verification, onShowCertificate, onLoadBluepri
         ) : (
           <Banner tone="withheld">
             {verification.certificate
-              ? 'No violation was found, but it is not proven that work can always move on. See the diagnostics on the certificate tab.'
-              : 'No violation was found, but this model is not certified. See the diagnostics on the certificate tab.'}
+              ? 'No problem was found, but we could not show that work can always move on. See the notes under Certificate and controls.'
+              : 'No problem was found, but this result is not certified. See the notes under Certificate and controls.'}
           </Banner>
         )}
       </aside>
       <div className="stage">
-        <section className="card canvas-card" aria-label="Workflow state machine">
+        <section className="card canvas-card" aria-label="Workflow">
           <h2>{selected ? selected.title : model.title}</h2>
           {selected && <p className="canvas-sub">{selected.description}</p>}
           <Legend />

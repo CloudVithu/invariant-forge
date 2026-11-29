@@ -103,7 +103,7 @@ export interface VerifySummary {
 }
 
 const VERIFY_SCOPE =
-  'A certificate means no run of the modeled configuration breaks a check. A check listed in emptyChecks had nothing to test, and one listed in assumedChecks rests on an assumption: neither is passed or proven. ' +
+  'The certificate field is a record of the search: no run of the modeled configuration breaks a check. A check listed in emptyChecks had nothing to test, and one listed in assumedChecks rests on an assumption: neither is passed or proven. ' +
   'This is not a finding of compliance with any law or standard.';
 
 export async function verifyAction(store: ModelStore, accountId: string | null, input: { model?: string }): Promise<VerifySummary | Failure> {
@@ -188,7 +188,7 @@ export interface RepairSummary {
 
 const REPAIR_SCOPE =
   'These are proposed changes; nothing was changed in Jira or Confluence. A repaired cost is the lowest among the changes the solver offers, not over every possible change. ' +
-  'The proof covers five invariants on the modeled configuration, except any listed in emptyChecks, which had nothing to test, or in assumedChecks, which rest on an assumption. It is not a finding of compliance with any law or standard.';
+  'The check covers five invariants on the modeled configuration, except any listed in emptyChecks, which had nothing to test, or in assumedChecks, which rest on an assumption. It is not a finding of compliance with any law or standard.';
 
 /** Unfinished comparisons are replaced whole: placeholder zeros would read as measurements. */
 function comparisonOf(r: RepairResult): RepairSummary['comparison'] {
@@ -288,7 +288,7 @@ export interface ValidatorOptions {
 }
 
 const VALIDATOR_DEADLINE_MS = 8000;
-const block = (why: string): ValidatorResult => ({ result: false, errorMessage: `Invariant Compliance Gate: ${why}` });
+const block = (why: string): ValidatorResult => ({ result: false, errorMessage: `Invariant approval gate: ${why}` });
 
 export interface GateRequest {
   issueKey: string;
@@ -310,14 +310,14 @@ export async function decideTransition(
   const model = await store.get(storeKeys.live(projectKey));
   if (!model) {
     return block(
-      `no verified governance model exists for project ${projectKey}. A Jira administrator should open Apps > Invariant Compliance Prover and scan ${projectKey} live, then retry. To observe without blocking meanwhile, set ${projectKey} to audit-open there.`,
+      `there is no saved check for project ${projectKey}. A Jira administrator should scan ${projectKey} live and then retry: in Jira settings, open Marketplace apps, then Invariant workflow checker under Apps. To observe without blocking meanwhile, set ${projectKey} to audit-open there.`,
     );
   }
   if (!actorAccountId) {
     return block('Jira did not identify the acting user, so segregation of duties cannot be checked. Automated transitions need audit-open mode.');
   }
   const transitions = model.transitions.filter((t) => startsFrom(t, fromStatusId) && t.toStatusId === toStatusId);
-  if (transitions.length === 0) return block('this transition is not part of the verified governance model. The model needs to be refreshed.');
+  if (transitions.length === 0) return block('this step is not part of the saved check. A Jira administrator should scan the project again.');
   let judged = model;
   let earlier = verified;
   // Somebody listed only so that a linked page could be checked was never read as a Jira user.
@@ -347,7 +347,7 @@ export async function decideTransition(
   if (!actor) return block(`your account was not in any group or role read by the last scan, or permissions changed since. A Jira administrator should rescan ${projectKey}.`);
 
   const r = earlier ?? verifyGovernanceModel(judged, { deadline: performance.now() + VALIDATOR_DEADLINE_MS });
-  if (!r.complete) return block('verification did not finish, so compliance cannot be established.');
+  if (!r.complete) return block('the check did not finish, so this approval cannot be judged.');
   const ids = new Set(transitions.map((t) => t.id));
   const actorClass = actor.id;
   const approvalHistory = issueLoader && isApprovalStep(model, transitions) ? issueLoader : null;
@@ -406,7 +406,7 @@ export async function evaluateTransition(store: ModelStore, event: ValidatorEven
         options.actorLoader,
       );
     } catch (error) {
-      decision = block(`verification failed (${error instanceof Error ? error.message : String(error)}), so compliance cannot be established.`);
+      decision = block(`verification failed (${error instanceof Error ? error.message : String(error)}), so this approval cannot be judged.`);
     }
     // Only the exact opt-out value relaxes enforcement.
     if (mode === 'audit-open' && !decision.result) {
@@ -415,6 +415,6 @@ export async function evaluateTransition(store: ModelStore, event: ValidatorEven
     }
     return decision;
   } catch (error) {
-    return block(`verification failed (${error instanceof Error ? error.message : String(error)}), so compliance cannot be established.`);
+    return block(`verification failed (${error instanceof Error ? error.message : String(error)}), so this approval cannot be judged.`);
   }
 }

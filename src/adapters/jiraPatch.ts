@@ -426,7 +426,7 @@ export async function buildJiraPatchPreviewAndApply(
   if (!applyLive) return result;
 
   const refuse = (reason: string): PatchResult => ({ ...result, reason });
-  if (!source) return refuse('Only a model produced by a live scan can be applied to Jira. Blueprint patches are previews.');
+  if (!source) return refuse('Only settings read by a live scan can be changed in Jira. An example fix can only be tested on a copy.');
   const api = options.api ?? asUserApi();
   try {
     if (!(await verifyCallerPermissions(api)).isJiraAdmin) return refuse('Applying a workflow change needs the Administer Jira permission.');
@@ -438,9 +438,9 @@ export async function buildJiraPatchPreviewAndApply(
     }
     if (!fresh.source.projectListComplete || fresh.source.sharedWorkflowProjectKeys.length) {
       const others = fresh.source.sharedWorkflowProjectKeys.join(', ') || 'projects that could not all be checked';
-      return refuse(`The workflow is also used by ${others}, which this proof does not cover. Include every project that uses it.`);
+      return refuse(`The workflow is also used by ${others}, which this check does not cover. Include every project that uses it.`);
     }
-    if (fresh.model.inputGaps?.some((g) => g.blocksProof)) return refuse('The live scan has gaps that block any proof, so nothing was applied.');
+    if (fresh.model.inputGaps?.some((g) => g.blocksProof)) return refuse('The new scan could not read parts that could hide a problem, so nothing was applied.');
 
     // The whole patch was proven; applying only its workflow part must not be worse than doing nothing.
     const mutations = workflowKnobs.map((k) => k.mutation);

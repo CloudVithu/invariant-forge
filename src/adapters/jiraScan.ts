@@ -10,6 +10,7 @@ import type {
   ProjectContextSpec,
   RequiredAuthorizedPath,
 } from '../types/governance';
+import { STAND_IN_ACCOUNT_ID } from '../types/governance';
 import { scanConfluencePagesExposure } from './confluenceAdapter';
 import {
   NOBODY_GROUP,
@@ -75,7 +76,7 @@ const MAX_GROUPS = 60;
 const MAX_USERS = 2000;
 const MAX_ADMIN_GROUPS = 10;
 const MAX_ACCOUNT_LOOKUPS = 100;
-export const SYNTHETIC_USER_ID = 'invariant:any-other-licensed-user';
+export const SYNTHETIC_USER_ID = STAND_IN_ACCOUNT_ID;
 const MODELED: PermissionKey[] = ['BROWSE_PROJECTS', 'EDIT_ISSUES', 'TRANSITION_ISSUES', 'ASSIGN_ISSUES'];
 
 const asksToCreate = (r: ConditionRule) => r.ruleKey === 'system:check-permission-validator' && r.parameters.permissionKey === 'CREATE_ISSUES';

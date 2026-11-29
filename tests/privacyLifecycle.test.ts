@@ -417,7 +417,7 @@ describe('purgeProjectEnforcedModel', () => {
     expect((await readRegistry(store)).enforcedProjectKeys).toEqual(['FIN2']);
     const logged: string[] = [];
     expect(await evaluateTransition(store, event, { actorAccountId: 'acc-apr-1', log: (m) => logged.push(m) })).toEqual({ result: true });
-    expect(logged[0]).toMatch(/no verified governance model/);
+    expect(logged[0]).toMatch(/there is no saved check for project/);
   });
   it('resets the mode only when asked with a real true, after which the validator blocks', async () => {
     const { store, call } = app();
@@ -427,7 +427,7 @@ describe('purgeProjectEnforcedModel', () => {
     expect(store.data.has(storeKeys.validatorMode('FIN'))).toBe(true);
     expect(await call('purgeProjectEnforcedModel', { projectKey: 'FIN', includeValidatorMode: true })).toMatchObject({ mode: 'enforce-closed' });
     expect(store.data.has(storeKeys.validatorMode('FIN'))).toBe(false);
-    expect(await evaluateTransition(store, event, { actorAccountId: 'acc-apr-1' })).toMatchObject({ result: false, errorMessage: expect.stringMatching(/no verified governance model/) });
+    expect(await evaluateTransition(store, event, { actorAccountId: 'acc-apr-1' })).toMatchObject({ result: false, errorMessage: expect.stringMatching(/there is no saved check for project/) });
   });
   it.each([[{}], [{ projectKey: '../x' }], [{ projectKey: 'A B' }]])('rejects bad input %j', async (payload) => {
     const { call, api } = app();

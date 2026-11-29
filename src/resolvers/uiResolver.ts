@@ -249,7 +249,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       if (!caller.isJiraAdmin) {
         enforcement = { savedProjects: [], reason: "Only a Jira administrator's scan becomes the enforced model." };
       } else if (!verification.complete || scan.model.inputGaps?.some((g) => g.blocksProof)) {
-        enforcement = { savedProjects: [], reason: 'The scan has gaps that block any proof, so the enforced model was left unchanged.' };
+        enforcement = { savedProjects: [], reason: 'Parts of the settings could not be read, so the saved check was left unchanged.' };
       } else {
         enforcement = { savedProjects: await saveEnforcedModel(scan.model, verification) };
       }
@@ -287,7 +287,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
       const repair = repairWorking(base);
       if (repair.status !== 'REPAIRED') {
         const why =
-          repair.status === 'ALREADY_COMPLIANT' ? 'No violations were found in this model; there is nothing to apply.' : `No verified patch: ${repair.status}. ${repair.reason ?? ''}`.trim();
+          repair.status === 'ALREADY_COMPLIANT' ? 'No problems were found, so there is nothing to apply.' : `No checked fix: ${repair.status}. ${repair.reason ?? ''}`.trim();
         return fail(why, { appliedLive: false, status: repair.status, blocking: repair.blocking });
       }
       const source = await liveSourceFor(accountId, base);
@@ -307,7 +307,7 @@ export function createUiHandlers({ store, api = asUserApi, now = () => new Date(
           model: patched,
           verification: repair.finalVerification,
           preview,
-          note: 'Simulation only: nothing changed in Jira and the enforced model is unchanged.',
+          note: 'This was a test on a copy: nothing changed in Jira or in the saved check.',
         };
       }
       if (!preview.appliedLive) return fail(preview.reason ?? 'Nothing was applied.', { appliedLive: false, preview });
@@ -401,6 +401,8 @@ export interface PanelPage {
   title: string;
   state: 'EXPOSED' | 'POSSIBLY_EXPOSED' | 'RESTRICTED_TO_CLEARED' | 'UNVERIFIED';
   exposedGroups: string[];
+  /** Why nothing could be established; present only for an unverified page. */
+  reason?: string;
 }
 
 const EXTERNAL_GROUP = /contractor|vendor|external|partner|outsourc|guest/i;
@@ -433,26 +435,32 @@ async function linkedPageExposure(api: ProductApi, issueKey: string, model: Gove
   for (const { pageId, title } of linked.links) {
     const link = exposure.links.find((l) => l.pageId === pageId);
     if (!link) {
-      pages.push({ pageId, title, state: 'UNVERIFIED', exposedGroups: [] });
+      pages.push({ pageId, title, state: 'UNVERIFIED', exposedGroups: [], reason: 'The app could not read this page or who can open it.' });
       continue;
     }
     const results = await Promise.all(link.allowedGroups.map(async (g) => ({ g, verdict: await classify(g) })));
     const exposedGroups = results.filter((r) => r.verdict === 'uncleared').map((r) => r.g);
-    const unknown =
-      results.some((r) => r.verdict === 'unknown') || exposure.unresolvedPageIds.includes(pageId) || (exposure.userReaders[pageId]?.length ?? 0) > 0;
+    const unjudged = results.filter((r) => r.verdict === 'unknown').length;
+    const doubts = [
+      exposure.unresolvedPageIds.includes(pageId) ? 'Some who can read it could not be identified.' : '',
+      (exposure.userReaders[pageId]?.length ?? 0) > 0 ? 'People have access individually, and this panel does not check individual people.' : '',
+      unjudged ? `The members of ${unjudged} group${unjudged === 1 ? '' : 's'} could not all be checked.` : '',
+    ].filter(Boolean);
     const exposed = link.anonymousAccess || exposedGroups.length > 0;
+    const state = exposed ? (link.viewersUpperBound ? 'POSSIBLY_EXPOSED' : 'EXPOSED') : doubts.length ? 'UNVERIFIED' : 'RESTRICTED_TO_CLEARED';
     pages.push({
       pageId,
       title: link.title,
-      state: exposed ? (link.viewersUpperBound ? 'POSSIBLY_EXPOSED' : 'EXPOSED') : unknown ? 'UNVERIFIED' : 'RESTRICTED_TO_CLEARED',
+      state,
       exposedGroups,
+      ...(state === 'UNVERIFIED' ? { reason: doubts.join(' ') } : {}),
     });
   }
   return { pages, warnings };
 }
 
 const NOT_IN_SCAN =
-  'Your account was not in the last scan, so this panel does not assess it. Where the Invariant validator is on a step, it checks your current access when you try it.';
+  'Your account was not in the last scan, so this panel does not assess it. Where the Invariant approval gate is on a step, it checks your current access when you try it.';
 
 async function issuePanel(
   store: ModelStore,
@@ -495,7 +503,7 @@ async function issuePanel(
 
   let sod: { canCurrentUserApprove: boolean | null; reason: string; priorSubmitters: Array<{ accountId: string; displayName: string; transitionName: string; at: string }> };
   if (!model || !verification) {
-    sod = { canCurrentUserApprove: null, reason: 'No enforced governance model exists for this project, so approval rights are not assessed.', priorSubmitters: [] };
+    sod = { canCurrentUserApprove: null, reason: 'There is no saved check for this project, so we cannot say whether you can approve.', priorSubmitters: [] };
   } else if (!history) {
     sod = { canCurrentUserApprove: null, reason: `The issue history could not be read: ${historyError}`, priorSubmitters: [] };
   } else {
@@ -545,7 +553,7 @@ async function issuePanel(
         }
         reason = gate.result
           ? `The verified configuration does not let you execute "${t.name}".`
-          : (gate.errorMessage ?? '').replace(/^Invariant Compliance Gate: /, '');
+          : (gate.errorMessage ?? '').replace(/^Invariant approval gate: /, '');
       }
       sod = { canCurrentUserApprove: allowed, reason, priorSubmitters };
     }

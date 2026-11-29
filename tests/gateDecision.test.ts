@@ -154,7 +154,7 @@ describe('every reason is reported', () => {
   });
   it('names both a configuration violation and this person\'s own submission', async () => {
     const r = await decide('acc-con-1', submitted('acc-con-1'));
-    expect(r.errorMessage!.match(/^Invariant Compliance Gate: /)).not.toBeNull();
+    expect(r.errorMessage!.match(/^Invariant approval gate: /)).not.toBeNull();
     expect(r.errorMessage).toContain('INV-ESC-02');
     expect(r.errorMessage).toContain(' Also: INV-SOD-01 (runtime changelog)');
   });
@@ -195,7 +195,7 @@ describe('every reason is reported', () => {
     const r = await panel('acc-stranger', 'acc-dev-1');
     expect(r.sod).toMatchObject({
       canCurrentUserApprove: null,
-      reason: 'Your account was not in the last scan, so this panel does not assess it. Where the Invariant validator is on a step, it checks your current access when you try it.',
+      reason: 'Your account was not in the last scan, so this panel does not assess it. Where the Invariant approval gate is on a step, it checks your current access when you try it.',
     });
     expect(sodBadge(r.sod).label).toBe('Not assessed');
     expect(r.sod.priorSubmitters).toHaveLength(1);
@@ -207,7 +207,7 @@ describe('every reason is reported', () => {
     expect(r.sod.canCurrentUserApprove).toBe(false);
     expect(r.sod.reason).toContain('INV-ESC-02');
     expect(r.sod.reason).toContain('INV-SOD-01 (runtime changelog)');
-    expect(r.sod.reason).not.toContain('Invariant Compliance Gate:');
+    expect(r.sod.reason).not.toContain('Invariant approval gate:');
     expect(sodBadge(r.sod).label).toBe('Blocked: prior submitter or creator');
   });
   it('lets the panel agree with the gate for somebody else', async () => {

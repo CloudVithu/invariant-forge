@@ -248,17 +248,17 @@ describe('layoutWorkflow', () => {
 describe('masterVerdict', () => {
   const gap = (blocksProof: boolean) => ({ code: 'X', message: 'm', blocksProof });
   it('reports counterexamples, and how many are conditional', () => {
-    expect(masterVerdict(loadBlueprint('sox'), verified.sox)).toMatchObject({ tone: 'violated', headline: 'VIOLATIONS PROVEN (6 Counterexamples)', conditional: 0 });
+    expect(masterVerdict(loadBlueprint('sox'), verified.sox)).toMatchObject({ tone: 'violated', headline: '6 problems found', conditional: 0 });
     const one = { ...verified.sox, violations: [{ ...verified.sox.violations[0], conditional: true }] };
-    expect(masterVerdict(loadBlueprint('sox'), one)).toMatchObject({ tone: 'violated', headline: 'VIOLATIONS POSSIBLE (1 Counterexample)', conditional: 1 });
+    expect(masterVerdict(loadBlueprint('sox'), one)).toMatchObject({ tone: 'violated', headline: '1 possible problem', conditional: 1 });
   });
   it('reports a proof only when there is a certificate', () => {
-    expect(masterVerdict(loadBlueprint('clean'), verified.clean)).toMatchObject({ tone: 'proven', headline: 'NO VIOLATIONS FOUND IN 5 CHECKS', soundness: 'exact', digest: verified.clean.certificate!.digest });
+    expect(masterVerdict(loadBlueprint('clean'), verified.clean)).toMatchObject({ tone: 'proven', headline: 'No problems found in 5 checks', soundness: 'exact', digest: verified.clean.certificate!.digest });
   });
   it('withholds a proof for blocking gaps and for an unfinished search', () => {
     const noCert = { ...verified.clean, certificate: null };
-    expect(masterVerdict({ ...loadBlueprint('clean'), inputGaps: [gap(true)] }, noCert)).toMatchObject({ tone: 'withheld', headline: 'PROOF WITHHELD: INPUT GAPS' });
-    expect(masterVerdict(loadBlueprint('clean'), { ...noCert, complete: false })).toMatchObject({ tone: 'withheld', headline: 'PROOF WITHHELD: SEARCH INCOMPLETE' });
+    expect(masterVerdict({ ...loadBlueprint('clean'), inputGaps: [gap(true)] }, noCert)).toMatchObject({ tone: 'withheld', headline: 'Not certified: parts of the settings could not be read' });
+    expect(masterVerdict(loadBlueprint('clean'), { ...noCert, complete: false })).toMatchObject({ tone: 'withheld', headline: 'Not certified: the search did not finish' });
     expect(masterVerdict(loadBlueprint('clean'), noCert).tone).toBe('withheld');
   });
 });
@@ -266,9 +266,9 @@ describe('masterVerdict', () => {
 describe('issue panel badges', () => {
   it('names each proof status', () => {
     const base = { digest: null, soundness: null, violationCount: 0, invariants: [], emptyChecks: [], assumedChecks: [], scannedAt: null, mode: 'enforce-closed' as const };
-    expect(panelProof({ ...base, status: 'PROVEN', digest: 'ab'.repeat(32), soundness: 'exact' })).toMatchObject({ tone: 'proven', label: 'No violations found' });
-    expect(panelProof({ ...base, status: 'VIOLATIONS', violationCount: 2 })).toMatchObject({ tone: 'violated', label: '2 violations' });
-    expect(panelProof({ ...base, status: 'VIOLATIONS', violationCount: 1 }).label).toBe('1 violation');
+    expect(panelProof({ ...base, status: 'PROVEN', digest: 'ab'.repeat(32), soundness: 'exact' })).toMatchObject({ tone: 'proven', label: 'No problems found' });
+    expect(panelProof({ ...base, status: 'VIOLATIONS', violationCount: 2 })).toMatchObject({ tone: 'violated', label: '2 problems' });
+    expect(panelProof({ ...base, status: 'VIOLATIONS', violationCount: 1 }).label).toBe('1 problem');
     expect(panelProof({ ...base, status: 'NO_LIVE_MODEL' })).toMatchObject({ tone: 'neutral', label: 'Not scanned yet' });
     expect(panelProof({ ...base, status: 'INCOMPLETE' }).tone).toBe('withheld');
   });
@@ -323,13 +323,14 @@ describe('whyMissed', () => {
   };
   it('explains a deadlock with the real counts', () => {
     const s = text('sox', violation('sox', 'INV-DLK-03'));
-    expect(s).toContain('Syntactic out-degree = 1 (passes WL008 dead-end lint)');
-    expect(s).toContain('no user passes the Status Override, Transition Guard and Permission Scheme together');
-    expect(s).toContain('0/12 users can exit');
+    expect(s).toContain('The diagram shows a way out, but nobody can use it');
+    expect(s).toContain('a check that only counts arrows passes it (out-degree 1)');
+    expect(s).toContain('Status Override, Transition Guard and Permission Scheme');
+    expect(s).toContain('no one person can open them together: 0 of 12 users can leave');
   });
   it('does not claim an empty intersection or a passing lint when that is not the cause', () => {
     const v = violation('sox', 'INV-DLK-03');
-    expect(text('sox', { ...v, outDegree: 0, missedBySyntacticLinter: false })).not.toMatch(/passes WL008|no user passes/);
+    expect(text('sox', { ...v, outDegree: 0, missedBySyntacticLinter: false })).not.toMatch(/counts arrows|users can leave/);
     const m = loadBlueprint('sox');
     m.statuses.find((s) => s.id === 'hold')!.transitionAllowedGroupsOverride = undefined;
     const w = whyMissed(v, m);

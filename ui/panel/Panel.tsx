@@ -3,7 +3,7 @@ import { events } from '@forge/bridge';
 import { call, errorText, hostContext } from '../lib/api';
 import type { PanelState } from '../lib/contract';
 import { shortDigest, when } from '../lib/format';
-import { pagePill, panelProof, sodBadge } from '../lib/verdict';
+import { pagePill, panelProof, sodBadge, soundnessLabel } from '../lib/verdict';
 import { Banner, Icon, Pill, Working } from '../shared/components';
 
 export function Panel() {
@@ -58,7 +58,7 @@ export function Panel() {
       {error && <Banner tone="violated">Could not refresh: {error} The details below may be out of date.</Banner>}
       <div className="panel-grid">
         <section aria-labelledby="proof-h">
-          <h2 id="proof-h">Project proof ({state.projectKey})</h2>
+          <h2 id="proof-h">Last check of {state.projectKey}</h2>
           <p className="row">
             <Pill tone={proof.tone} icon>
               {proof.label}
@@ -68,15 +68,15 @@ export function Panel() {
           {certificate.digest && (
             <p className="row">
               <code className="hash" title={certificate.digest}>
-                SHA-256 {shortDigest(certificate.digest)}
+                Record code {shortDigest(certificate.digest)}
               </code>
-              {certificate.soundness === 'modulo-opaque-rules' && <Pill tone="withheld">modulo-opaque-rules</Pill>}
+              {certificate.soundness === 'modulo-opaque-rules' && <Pill tone="withheld">{soundnessLabel(certificate.soundness)}</Pill>}
             </p>
           )}
           {certificate.invariants.length > 0 && <p className="row">{certificate.invariants.map((i) => <span key={i} className="invariant">{i}</span>)}</p>}
           <p className="hint">
             {certificate.status === 'NO_LIVE_MODEL'
-              ? 'A Jira administrator scans this project from Apps, Invariant Compliance Prover.'
+              ? 'A Jira administrator can scan this project: in Jira settings, open Marketplace apps, then Invariant workflow checker under Apps.'
               : certificate.scannedAt
                 ? `Scanned ${when(certificate.scannedAt)}`
                 : 'Scan time not recorded'}
@@ -84,7 +84,7 @@ export function Panel() {
         </section>
 
         <section aria-labelledby="sod-h">
-          <h2 id="sod-h">Your segregation of duties</h2>
+          <h2 id="sod-h">Can you approve this?</h2>
           <p className="row">
             <Pill tone={badge.tone} icon>
               {badge.label}
@@ -129,6 +129,7 @@ export function Panel() {
                       {pill.label}
                     </Pill>
                     {p.exposedGroups.length > 0 && <span className="hint">Open to {p.exposedGroups.join(', ')}</span>}
+                    {p.reason && <span className="hint">{p.reason}</span>}
                   </li>
                 );
               })}

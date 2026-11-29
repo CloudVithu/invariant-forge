@@ -266,12 +266,12 @@ describe('the person who runs the scan', () => {
 // ---------------------------------------------------------------------------------------------------
 
 describe('how accounts are counted for people', () => {
-  it('keeps the old wording when every listed account is a person', () => {
-    expect(peopleSummary(cleanModel().users)).toEqual({ count: 6, noun: 'principals', aside: '' });
+  it('says only how many people when every listed account is a person', () => {
+    expect(peopleSummary(cleanModel().users)).toEqual({ count: 6, noun: 'people', aside: '' });
   });
   it('counts people apart from apps and page readers', () => {
-    expect(peopleSummary([alice, bot, { ...bot, accountId: 'b2' }, reader])).toEqual({ count: 1, noun: 'principal', aside: '2 apps and 1 page reader listed apart' });
-    expect(peopleSummary([alice, user('bob', []), bot])).toEqual({ count: 2, noun: 'principals', aside: '1 app listed apart' });
+    expect(peopleSummary([alice, bot, { ...bot, accountId: 'b2' }, reader])).toEqual({ count: 1, noun: 'person', aside: '2 apps and 1 page reader listed apart' });
+    expect(peopleSummary([alice, user('bob', []), bot])).toEqual({ count: 2, noun: 'people', aside: '1 app listed apart' });
   });
   it('says the same in the exported certificate', () => {
     const m = variant((x) => void x.users.push(bot, reader));

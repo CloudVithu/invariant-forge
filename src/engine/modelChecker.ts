@@ -776,7 +776,7 @@ function runtimeGateNote(model: GovernanceModel): string | null {
   if (gated.length === 0) return null;
   const names = (list: WorkflowTransitionSpec[]) => list.map((t) => `"${t.name}"`).join(', ');
   const parts = [
-    `The Invariant gate is on ${names(gated)}. When looking for violations it is assumed to let everything through; when checking that every status has a way out it is never relied on.`,
+    `The Invariant approval gate is on ${names(gated)}. When looking for violations it is assumed to let everything through; when checking that every status has a way out it is never relied on.`,
   ];
   const disabled = gated.filter((t) => (t.validators ?? []).some((v) => v.kind === 'rule' && v.ruleKey === 'invariant:self-validator' && v.parameters.disabled === 'true'));
   if (disabled.length) parts.push(`Jira reports it as disabled on ${names(disabled)}.`);

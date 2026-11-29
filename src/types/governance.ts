@@ -5,6 +5,9 @@
 
 export type ComplianceFramework = 'SOX_404' | 'HIPAA_PHI' | 'FDA_21CFR11' | 'CUSTOM_LIVE';
 
+/** Stands for every licensed user in none of the groups or roles a scan read. It is not a person. */
+export const STAND_IN_ACCOUNT_ID = 'invariant:any-other-licensed-user';
+
 export interface PrincipalUser {
   accountId: string;
   displayName: string;

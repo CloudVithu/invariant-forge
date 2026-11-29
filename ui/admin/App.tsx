@@ -20,8 +20,8 @@ interface Workbench {
 
 type Busy = 'load' | 'scan' | 'repair' | 'simulate' | 'live' | null;
 const TABS = [
-  { id: 'animator', label: 'Exploit and deadlock animator' },
-  { id: 'repair', label: 'Minimum repair' },
+  { id: 'animator', label: 'Problems, step by step' },
+  { id: 'repair', label: 'Suggested fix' },
   { id: 'certificate', label: 'Certificate and controls' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
@@ -172,7 +172,7 @@ export function App() {
             {error}
           </Banner>
         ) : (
-          <Working>Loading your model and proving it.</Working>
+          <Working>Loading your settings and checking them.</Working>
         )}
       </main>
     );

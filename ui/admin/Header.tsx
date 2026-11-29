@@ -3,14 +3,14 @@ import type { VerificationResult } from '../../src/engine/modelChecker';
 import type { GovernanceModel } from '../../src/types/governance';
 import type { WorkingMeta } from '../lib/contract';
 import { parseList, plural, shortDigest, peopleSummary } from '../lib/format';
-import { masterVerdict } from '../lib/verdict';
+import { masterVerdict, soundnessLabel } from '../lib/verdict';
 import { Banner, Choice, Icon, Pill, Working } from '../shared/components';
 
 const SOURCES = [
-  { value: 'sox', label: 'SOX 404', detail: 'Financial Change Control' },
-  { value: 'hipaa', label: 'HIPAA', detail: 'PHI Disclosure' },
-  { value: 'fda', label: 'FDA 21 CFR Part 11', detail: 'Batch Records' },
-  { value: 'clean', label: 'Clean', detail: 'Compliant Reference' },
+  { value: 'sox', label: 'SOX 404', detail: 'Example: financial changes' },
+  { value: 'hipaa', label: 'HIPAA', detail: 'Example: patient data' },
+  { value: 'fda', label: 'FDA 21 CFR Part 11', detail: 'Example: batch records' },
+  { value: 'clean', label: 'Clean', detail: 'Example without planted mistakes' },
   { value: 'live', label: 'Live site', detail: 'Scan Jira + Confluence' },
 ];
 
@@ -41,7 +41,7 @@ export function SourceBar({
   return (
     <>
       <Choice
-        legend="Governance model to check"
+        legend="What to check"
         name="source"
         value={open ? 'live' : source}
         options={SOURCES}
@@ -65,9 +65,9 @@ export function SourceBar({
             Scan live Jira + Confluence
           </button>
           <p id="scan-help" className="hint">
-            Reads only, with your own permissions. Separate entries with commas. Projects must share one workflow, permission scheme and security level to be proved together. A complete scan by a Jira administrator becomes the model the validator enforces.
+            Reads only, with your own permissions. Separate entries with commas. Projects must share one workflow, permission scheme and security level to be checked together. When a Jira administrator runs a scan that can read what it needs, it is saved for the approval gate.
           </p>
-          {busy === 'scan' && <Working>Reading the live configuration and proving it. This can take up to 25 seconds.</Working>}
+          {busy === 'scan' && <Working>Reading your settings and checking them. This can take up to 25 seconds.</Working>}
         </form>
       )}
     </>
@@ -81,16 +81,16 @@ export function SimulationBanner({ origin, busy, onReset }: { origin: WorkingMet
       tone="withheld"
       actions={
         <button type="button" className="button" onClick={onReset} disabled={busy !== null}>
-          Reset to unpatched baseline
+          Undo the test changes
         </button>
       }
     >
       {origin.appliedLive ? (
         <>
-          <strong>Partly simulated: the workflow changes are live in Jira.</strong> The manual steps shown here are not in Jira yet.
+          <strong>Partly applied: the workflow changes are live in Jira.</strong> The manual steps shown here are not in Jira yet.
         </>
       ) : (
-        <strong>Simulated Repair Preview: Live Jira Unchanged</strong>
+        <strong>You are looking at a test copy. Jira has not changed.</strong>
       )}
     </Banner>
   );
@@ -100,7 +100,7 @@ export function ProofStrip({ model, verification }: { model: GovernanceModel; ve
   const verdict = masterVerdict(model, verification);
   const people = peopleSummary(model.users);
   return (
-    <section className={`proof proof-${verdict.tone}`} aria-label="Proof summary">
+    <section className={`proof proof-${verdict.tone}`} aria-label="Result of this check">
       <div className="verdict" role="status">
         <Icon name={verdict.tone === 'proven' ? 'shield' : verdict.tone === 'violated' ? 'cross' : 'alert'} size={26} />
         <div>
@@ -111,22 +111,25 @@ export function ProofStrip({ model, verification }: { model: GovernanceModel; ve
               <code className="hash" title={verdict.digest}>
                 {shortDigest(verdict.digest)}
               </code>
-              <Pill tone={verdict.soundness === 'exact' ? 'proven' : 'withheld'}>{verdict.soundness}</Pill>
+              <Pill tone={verdict.soundness === 'exact' ? 'proven' : 'withheld'}>{soundnessLabel(verdict.soundness ?? '')}</Pill>
             </p>
           )}
         </div>
       </div>
       <dl className="telemetry">
         <div>
-          <dt>Bisimulation quotient</dt>
+          <dt>Who was checked</dt>
           <dd>
-            <strong>{people.count.toLocaleString()}</strong> {people.noun}{people.aside ? `, with ${people.aside},` : ''} grouped into <strong>{verification.quotientClassCount}</strong> canonical {verification.quotientClassCount === 1 ? 'archetype' : 'archetypes'}
+            <strong>{people.count.toLocaleString()}</strong> {people.noun}
+            {people.aside ? `, ${people.aside}` : ''}. Checked as <strong>{verification.quotientClassCount}</strong> {verification.quotientClassCount === 1 ? 'group' : 'groups'} with the same relevant access.
+            <span className="tech">Technical name: bisimulation quotient</span>
           </dd>
         </div>
         <div>
-          <dt>Product automaton</dt>
+          <dt>Situations checked</dt>
           <dd>
-            <strong>{verification.exploredProductStates.toLocaleString()}</strong> states explored in <strong>{verification.runtimeMs.toFixed(1)}</strong> ms
+            <strong>{verification.exploredProductStates.toLocaleString()}</strong> in <strong>{verification.runtimeMs.toFixed(1)}</strong> ms
+            <span className="tech">Technical name: product automaton states</span>
           </dd>
         </div>
         <div>

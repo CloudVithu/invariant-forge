@@ -21,11 +21,11 @@ export interface ApplyOutcome {
 }
 
 const STATUS_TEXT: Record<RepairResult['status'], string> = {
-  ALREADY_COMPLIANT: 'No violations were found in this model. There is nothing to repair.',
+  ALREADY_COMPLIANT: 'No problems were found here. There is nothing to fix.',
   REPAIRED: '',
-  INFEASIBLE: 'No combination of the available changes removes every violation.',
-  ITERATION_LIMIT: 'The solver reached its round limit before a verified repair was found.',
-  INCONCLUSIVE: 'The solver could not establish a repair.',
+  INFEASIBLE: 'No combination of the available changes removes every problem.',
+  ITERATION_LIMIT: 'The solver reached its round limit before it found a fix that passes the check.',
+  INCONCLUSIVE: 'The solver could not work out a fix.',
 };
 
 function StrategyCard({ title, note, m, max, best, unavailable, children }: { title: string; note: string; m: StrategyMetrics; max: number; best?: boolean; unavailable?: string; children?: React.ReactNode }) {
@@ -39,11 +39,11 @@ function StrategyCard({ title, note, m, max, best, unavailable, children }: { ti
   }
   const verdict = m.repairs ? (
     <Pill tone="proven" icon>
-      Repairs the model
+      Removes every problem
     </Pill>
   ) : (
     <Pill tone="violated" icon>
-      {m.residualViolations === null ? 'Cannot be applied' : m.residualViolations > 0 ? `Still fails: ${plural(m.residualViolations, 'violation')} left` : 'Strands a project'}
+      {m.residualViolations === null ? 'Cannot be applied' : m.residualViolations > 0 ? `Still fails: ${plural(m.residualViolations, 'problem')} left` : 'Leaves a project stuck'}
     </Pill>
   );
   return (
@@ -51,17 +51,17 @@ function StrategyCard({ title, note, m, max, best, unavailable, children }: { ti
       <h3>{title}</h3>
       <p className="hint">{note}</p>
       <p className="cost">
-        <strong>{m.cost}</strong> blast-radius cost
+        <strong>{m.cost}</strong> repair cost
       </p>
       <meter className={m.repairs ? 'bar bar-ok' : 'bar bar-bad'} min={0} max={Math.max(1, max)} value={m.cost} aria-label={`Cost ${m.cost} of ${max}`} />
       {verdict}
       <dl className="facts">
         <div>
-          <dt>Required paths broken</dt>
+          <dt>Needed work blocked</dt>
           <dd>{m.residualViolations === null ? 'not applicable' : m.brokenPaths}</dd>
         </div>
         <div>
-          <dt>Violations left</dt>
+          <dt>Problems left</dt>
           <dd>{m.residualViolations ?? 'not applicable'}</dd>
         </div>
         <div>
@@ -91,7 +91,7 @@ function Operation({ op, cost }: { op: PatchOperation; cost: number }) {
       </div>
       <div className="operation-meta">
         <Pill tone={op.automatable ? 'active' : 'withheld'}>
-          {CHANNEL[op.channel]}: {op.automatable ? 'Automatable' : 'Manual admin step'}
+          {CHANNEL[op.channel]}: {op.automatable ? 'The app can apply this' : 'An admin does this by hand'}
         </Pill>
         {op.status === 'applied' && (
           <Pill tone="proven" icon>
@@ -114,32 +114,32 @@ function Operation({ op, cost }: { op: PatchOperation; cost: number }) {
 }
 
 const CELL: Record<PathState, { text: string; icon: 'check' | 'cross' | null }> = {
-  preserved: { text: 'Preserved', icon: 'check' },
-  broken: { text: 'Broken', icon: 'cross' },
-  absent: { text: 'Not required', icon: null },
-  unavailable: { text: 'Never available', icon: null },
+  preserved: { text: 'Still works', icon: 'check' },
+  broken: { text: 'Blocked', icon: 'cross' },
+  absent: { text: 'Not needed', icon: null },
+  unavailable: { text: 'Never possible', icon: null },
   unknown: { text: 'Not computed', icon: null },
 };
-const STRATEGY_NAME: Record<Strategy, string> = { naive: 'Naive revocation', greedy: 'Chvatal greedy', optimal: 'Invariant' };
+const STRATEGY_NAME: Record<Strategy, string> = { naive: 'Remove permissions', greedy: 'Quick pick', optimal: 'Lowest-cost fix' };
 
 function Matrix({ base, repair }: { base: GovernanceModel; repair: RepairResult }) {
   const [strategy, setStrategy] = useState<Strategy>('optimal');
   const matrix = useMemo(() => pathMatrix(base, repair), [base, repair]);
   const option = (s: Strategy) => {
     const sum = matrix.summary[s];
-    return { value: s, label: STRATEGY_NAME[s], detail: sum ? `${sum.broken} broken, ${sum.preserved} preserved` : 'Not available' };
+    return { value: s, label: STRATEGY_NAME[s], detail: sum ? `${sum.broken} blocked, ${sum.preserved} still work` : 'Not available' };
   };
   return (
     <section className="card" aria-labelledby="matrix-title">
-      <h2 id="matrix-title">Multi-project required-path preservation</h2>
-      <p className="hint">Work that each group must still be able to do in every project on this workflow, after the chosen strategy.</p>
-      <Choice legend="Strategy shown in the matrix" name="matrix-strategy" value={strategy} onChange={setStrategy} options={[option('optimal'), option('greedy'), option('naive')]} />
-      <div className="table-scroll" tabIndex={0} role="group" aria-label="Path preservation by project, scrollable">
+      <h2 id="matrix-title">Work each group can still do</h2>
+      <p className="hint">Needed work in every project on this workflow, after the fix you pick here.</p>
+      <Choice legend="Fix shown in the table" name="matrix-strategy" value={strategy} onChange={setStrategy} options={[option('optimal'), option('greedy'), option('naive')]} />
+      <div className="table-scroll" tabIndex={0} role="group" aria-label="Work kept in each project, scrollable">
         <table className="matrix">
           <thead>
             <tr>
               <th scope="col">Group</th>
-              <th scope="col">Required path</th>
+              <th scope="col">Needed work</th>
               <th scope="col" className="num">
                 Weight
               </th>
@@ -211,12 +211,12 @@ export function RepairTab({
   const preview = outcome?.preview ?? view?.preview ?? null;
   const done = outcome?.kind === 'simulated' || outcome?.kind === 'live';
 
-  const liveReason = !live ? 'Available after a live scan. Blueprint patches are simulations only.' : !isAdmin ? 'Needs the Administer Jira permission.' : null;
+  const liveReason = !live ? 'Available after a live scan. An example fix can only be tested on a copy.' : !isAdmin ? 'Needs the Administer Jira permission.' : null;
   const workflowOps = preview?.operations.filter((o) => o.channel === 'workflow').length ?? 0;
   const liveControls = (
     <>
       <button type="button" className="button" disabled={liveReason !== null || busy !== null} aria-describedby="live-reason" onClick={() => setConfirming(true)}>
-        Apply workflow patch live to Jira and rescan
+        Apply the workflow changes to Jira and scan again
       </button>
       <p id="live-reason" className="hint">
         {liveReason ?? 'Writes only the workflow changes, after checking that Jira still matches the scan. Other steps stay manual.'}
@@ -224,7 +224,7 @@ export function RepairTab({
       {confirming && liveReason === null && (
         <div className="confirm" role="group" aria-label="Confirm the live change">
           <p>
-            <strong>This changes the live workflow{workflowOps ? ` (${plural(workflowOps, 'change')})` : ''} in {model.projects.map((p) => p.projectKey).join(', ')}.</strong> It takes effect for everyone and is not undone by a reset here.
+            <strong>This changes the live workflow{workflowOps ? ` (${plural(workflowOps, 'change')})` : ''} in {model.projects.map((p) => p.projectKey).join(', ')}.</strong> It takes effect for everyone and cannot be undone from this screen.
           </p>
           <div className="button-row">
             <button
@@ -252,12 +252,12 @@ export function RepairTab({
 
       {!view && !busy && violations === 0 && (
         <section className="card empty">
-          <h2>{origin.simulated ? 'The simulated repair is loaded' : 'Nothing to repair'}</h2>
-          <p>{origin.simulated ? 'Reset to the unpatched baseline to see the solver and its comparison again.' : 'This model has no violations. Load a blueprint with planted defects, or scan a live site, to see a repair.'}</p>
+          <h2>{origin.simulated ? 'The tested fix is loaded' : 'Nothing to fix'}</h2>
+          <p>{origin.simulated ? 'Undo the test changes to see the suggested fix and its comparison again.' : 'No problems were found here. To see a fix, load an example with planted mistakes or scan a live site.'}</p>
           {origin.simulated && (
             <div className="button-row">
               <button type="button" className="button button-primary" onClick={onReset}>
-                Reset to unpatched baseline
+                Undo the test changes
               </button>
             </div>
           )}
@@ -267,21 +267,21 @@ export function RepairTab({
 
       {!view && violations > 0 && !busy && (
         <section className="card empty">
-          <h2>{plural(violations, 'violation')} to repair</h2>
-          <p>The solver picks the cheapest set of configuration changes, then re-verifies the result.</p>
+          <h2>{plural(violations, 'problem')} to fix</h2>
+          <p>The app finds the lowest-cost set among the setting changes it offers, then checks the result again.</p>
           <div className="button-row">
             <button type="button" className="button button-primary" onClick={onRun}>
-              Synthesize optimal 0-1 MILP repair
+              Find the lowest-cost fix
             </button>
           </div>
         </section>
       )}
 
-      {busy === 'repair' && <Working>Solving and re-verifying the repair. This can take up to 10 seconds.</Working>}
+      {busy === 'repair' && <Working>Finding a fix and checking it again. This can take up to 10 seconds.</Working>}
 
       {repair && repair.status !== 'REPAIRED' && (
         <section className="card empty">
-          <h2>{repair.status === 'ALREADY_COMPLIANT' ? 'Nothing to repair' : 'No verified repair'}</h2>
+          <h2>{repair.status === 'ALREADY_COMPLIANT' ? 'Nothing to fix' : 'No checked fix'}</h2>
           <p>
             {STATUS_TEXT[repair.status]} {repair.reason}
           </p>
@@ -309,11 +309,11 @@ export function RepairTab({
               tone="proven"
               actions={
                 <button type="button" className="button" onClick={onShowCertificate}>
-                  Inspect the certificate
+                  Open Certificate and controls
                 </button>
               }
             >
-              <strong>Re-verified in the digital twin: 0 violations.</strong> {digest && <code className="hash">SHA-256 {shortDigest(digest)}</code>} {outcome.message}
+              <strong>Checked again on the copy: no problems found.</strong> {digest && <code className="hash">Record code {shortDigest(digest)}</code>} {outcome.message}
             </Banner>
           )}
           {outcome?.kind === 'refused' && <Banner tone="violated">{outcome.message}</Banner>}
@@ -325,12 +325,12 @@ export function RepairTab({
                   {outcome.live.verification
                     ? outcome.live.verification.violations.length === 0
                       ? outcome.live.verification.certificate
-                        ? 'The rescan verified the live configuration with no violations.'
-                        : 'The rescan found no violations, but the configuration is not certified.'
-                      : `The rescan still finds ${plural(outcome.live.verification.violations.length, 'violation')} in the live configuration.`
-                    : 'The update was accepted, but the configuration could not be read back.'}
+                        ? 'The new scan found no problems in the live settings.'
+                        : 'The new scan found no problems, but the result is not certified.'
+                      : `The new scan still finds ${plural(outcome.live.verification.violations.length, 'problem')} in the live settings.`
+                    : 'The change was accepted, but the settings could not be read back.'}
                 </li>
-                <li>{outcome.live.enforcementUpdated ? 'The validator now enforces the rescanned configuration.' : 'The validator keeps enforcing the previous configuration.'}</li>
+                <li>{outcome.live.enforcementUpdated ? 'The approval gate now uses the new scan.' : 'The approval gate keeps using the earlier saved check.'}</li>
                 {outcome.live.note && <li>{outcome.live.note}</li>}
               </ul>
               {outcome.live.manualSteps.length > 0 && (
@@ -348,28 +348,28 @@ export function RepairTab({
 
           <section aria-labelledby="strategies-title">
             <h2 id="strategies-title" className="section-title">
-              Three ways to fix {plural(repair.initialViolations, 'violation')}
+              Three ways to fix {plural(repair.initialViolations, 'problem')}
             </h2>
+            <p className="hint">Repair cost is a score: a weight for each change, plus a weight for any needed work it would block. Lower is better.</p>
             <ul className="strategies">
               {(() => {
                 const c = repair.comparison;
                 const max = Math.max(c.optimal.cost, c.baselinesSkipped ? 0 : c.naive.cost, c.baselinesSkipped ? 0 : c.greedy.cost);
-                const skipped = c.baselinesSkipped ? 'Not computed: the time budget went to the exact solver.' : undefined;
+                const skipped = c.baselinesSkipped ? 'Not computed: the time went to finding the lowest-cost fix.' : undefined;
                 return (
                   <>
-                    <StrategyCard title="Naive scheme revocation" note="Revoke the permissions that each finding uses." m={c.naive} max={max} unavailable={skipped}>
-                      {!c.naive.repairs && c.naive.cost > 0 && <p className="strategy-note">Revoking permissions cannot open a deadlock or change a post function.</p>}
+                    <StrategyCard title="Just remove permissions" note="Remove the permissions that each problem uses." m={c.naive} max={max} unavailable={skipped}>
+                      {!c.naive.repairs && c.naive.cost > 0 && <p className="strategy-note">Removing permissions cannot free stuck work or change what a transition does automatically.</p>}
                     </StrategyCard>
-                    <StrategyCard title="Chvatal cost-ratio greedy" note="Pick the best cost ratio each time, with no guarantee." m={c.greedy} max={max} unavailable={skipped} />
-                    <StrategyCard title="Invariant exact 0-1 MILP + CEGAR" note="Cheapest set over every available change, then re-proved." m={c.optimal} max={max} best>
+                    <StrategyCard title="Quick pick" note="Takes the best-value change each time, with no guarantee of the lowest cost." m={c.greedy} max={max} unavailable={skipped} />
+                    <StrategyCard title="Lowest-cost fix" note="The lowest cost among all the changes the app offers, then checked again." m={c.optimal} max={max} best>
                       <p className="strategy-note">
                         {!c.baselinesSkipped && c.naive.cost > c.optimal.cost && (
                           <>
-                            <strong>{c.savingsVsNaivePercent}% lower cost</strong> than naive revocation.{' '}
+                            <strong>{c.savingsVsNaivePercent}% lower cost</strong> than just removing permissions{c.naive.repairs ? '.' : `, which does not fix everything.`}{' '}
                           </>
                         )}
-                        {!c.baselinesSkipped && c.savingsVsGreedy === 0 && 'Greedy matches it here, without the guarantee. '}
-                        {plural(repair.iterations.length, 'CEGAR round')}, {plural(repair.milp.nodesExplored, 'B&B node')} in {repair.milp.runtimeMs.toFixed(1)} ms.
+                        {!c.baselinesSkipped && c.savingsVsGreedy === 0 && 'The quick pick costs the same here, without the guarantee.'}
                       </p>
                     </StrategyCard>
                   </>
@@ -377,7 +377,10 @@ export function RepairTab({
               })()}
             </ul>
             <details className="card rounds">
-              <summary>How the rounds converged</summary>
+              <summary>Technical details: exact 0-1 MILP with CEGAR, compared with Chvatal greedy</summary>
+              <p className="hint">
+                {plural(repair.iterations.length, 'CEGAR round')}, {plural(repair.milp.nodesExplored, 'B&B node')} in {repair.milp.runtimeMs.toFixed(1)} ms.
+              </p>
               <div className="table-scroll" tabIndex={0} role="group" aria-label="Solver rounds, scrollable">
                 <table>
                   <thead>
@@ -387,7 +390,7 @@ export function RepairTab({
                       <th scope="col" className="num">Cost</th>
                       <th scope="col" className="num">Changes</th>
                       <th scope="col" className="num">B&amp;B nodes</th>
-                      <th scope="col" className="num">Violations left</th>
+                      <th scope="col" className="num">Problems left</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -407,18 +410,18 @@ export function RepairTab({
             </details>
           </section>
 
-          <section className="card actions" aria-label="Apply the repair">
+          <section className="card actions" aria-label="Apply the fix">
             <button type="button" className="button button-primary" disabled={busy !== null || done} onClick={() => onApply(false)}>
-              Simulate patch and re-verify in digital twin
+              Test the fix on a copy
             </button>
-            <p className="hint">Changes your working copy only. Jira and the enforced model stay as they are.</p>
+            <p className="hint">Changes your working copy only. Jira and the saved check stay as they are.</p>
             {liveControls}
-            {busy === 'simulate' && <Working>Applying to the digital twin and re-verifying.</Working>}
-            {busy === 'live' && <Working>Checking Jira, applying the workflow changes and rescanning. This can take up to 25 seconds.</Working>}
+            {busy === 'simulate' && <Working>Testing the fix on a copy and checking it again.</Working>}
+            {busy === 'live' && <Working>Checking Jira, applying the workflow changes and scanning again. This can take up to 25 seconds.</Working>}
           </section>
 
           <section className="card" aria-labelledby="ops-title">
-            <h2 id="ops-title">Selected atomic patch operations</h2>
+            <h2 id="ops-title">Changes in this fix</h2>
             <ul className="operations">
               {preview?.operations.map((op) => (
                 <Operation key={op.knobId} op={op} cost={repair.selectedKnobs.find((k) => k.id === op.knobId)?.cost ?? 0} />
@@ -426,7 +429,7 @@ export function RepairTab({
             </ul>
             {preview && workflowOps > 0 && (
               <div className="json-row">
-                <Json value={preview.workflowDiff} label="Combined workflow diff" />
+                <Json value={preview.workflowDiff} label="Workflow changes (JSON)" />
                 <Json value={preview.updateRequestBody} label="POST /rest/api/3/workflows/update body" />
               </div>
             )}

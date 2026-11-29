@@ -580,7 +580,7 @@ describe('Confluence adapter', () => {
   it('marks a view-restricted page as an upper bound', async () => {
     const r = await scanConfluencePagesExposure(['111'], confluence({ 'GET /wiki/api/v2/pages/111/restriction-state': { body: { state: 'VIEW_RESTRICTED' } } }));
     expect(r.links[0].viewersUpperBound).toBe(true);
-    expect(r.warnings.join(' ')).toMatch(/restricted/i);
+    expect(r.warnings.join(' ')).toMatch(/has viewing restrictions.*counts everyone who can read the space/i);
   });
 
   it('reports an anonymous principal and always says v2 may not expose anonymous access', async () => {

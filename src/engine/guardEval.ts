@@ -371,7 +371,7 @@ export function describeHolder(h: PermissionHolderSpec): string {
   }
 }
 
-export const GATE_CLAUSE_PREFIX = 'carries Invariant Formal Compliance Gate';
+export const GATE_CLAUSE_PREFIX = 'carries the Invariant approval gate';
 
 export function describeRule(rule: ConditionRule): string {
   const p = rule.parameters;

@@ -106,7 +106,7 @@ describe('recognising our own validator', () => {
     expect(node).toEqual({ ...GATE, parameters: { disabled: 'true' } });
     expect(describeRule(node)).toMatch(/disabled/);
     expect(describeRule(node)).not.toMatch(/enforced/);
-    expect(describeRule(GATE)).toBe('carries Invariant Formal Compliance Gate (enforced at runtime)');
+    expect(describeRule(GATE)).toBe('carries the Invariant approval gate (enforced at runtime)');
   });
 
   it('shows the live identifier of any other app rule, and nothing from its configuration', () => {
@@ -154,7 +154,7 @@ describe('safety treats the gate as passable', () => {
     const writes = r.violations.filter((v) => v.replay?.moves.some((m) => m.kind === 'setApprover'));
     expect(writes.length).toBeGreaterThan(0);
     for (const v of writes) {
-      expect(v.witness.at(-1)!.enablingClause).toContain('Invariant Formal Compliance Gate');
+      expect(v.witness.at(-1)!.enablingClause).toContain('Invariant approval gate');
       expect(whyMissed(v, scanned).body).toMatch(/because they are named in the approver field\./);
     }
   });

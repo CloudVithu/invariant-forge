@@ -1,5 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { scanConfluencePagesExposure } from '../src/adapters/confluenceAdapter';
+import { describeRule } from '../src/engine/guardEval';
 import { loadBlueprint } from '../src/blueprints';
 import { verifyGovernanceModel } from '../src/engine/modelChecker';
 import { synthesizeRepair } from '../src/engine/cegarRepair';
@@ -10,6 +12,7 @@ import { certificateDocument, evidenceFor, evidenceNotShown, INVARIANTS, MAPPING
 import { peopleSummary } from '../ui/lib/format';
 import { checkResult, masterVerdict, panelProof, warningLabel } from '../ui/lib/verdict';
 import { byId, cleanModel, user, variant } from './fixtures';
+import { mockSite } from './jiraFixtures';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 const flat = (text: string) => text.replace(/\s+/g, ' ');
@@ -187,5 +190,46 @@ describe('words no screen shows any more', () => {
   });
   it('keeps the four names the published privacy page uses', () => {
     for (const name of ['Certificate and controls', 'Data and privacy', 'Delete my stored working data', 'Purge enforced model']) expect(text).toContain(name);
+  });
+});
+
+/** Missed once: the name was checked on screens and in the settings file, not in the engine, which writes screen text too. */
+describe('old names, anywhere the app writes text', () => {
+  const files = ['src', 'ui'].flatMap((root) => readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => /\.(ts|tsx|html)$/.test(f)).map((f) => `${root}/${f}`));
+  it('are gone from every source file and the settings file', () => {
+    expect(files.length).toBeGreaterThan(40);
+    const found = [...files, 'manifest.yml'].filter((f) => /Formal Compliance|Compliance (Gate|Prover)|Proof MCP|Governance Proof/i.test(read(f)));
+    expect(found).toEqual([]);
+  });
+  it.each([
+    [{}, 'carries the Invariant approval gate (enforced at runtime)'],
+    [{ disabled: 'true' }, 'carries the Invariant approval gate (reported disabled by Jira)'],
+  ])('is not written beside a step that has the gate (%j)', (parameters, clause) => {
+    expect(describeRule({ kind: 'rule', ruleKey: 'invariant:self-validator', parameters })).toBe(clause);
+  });
+});
+
+describe('Confluence notes in plain words', () => {
+  const site = (extra: Record<string, { status?: number; body?: unknown }> = {}) =>
+    mockSite({
+      overrides: {
+        'GET /wiki/api/v2/pages/111': { body: { id: '111', title: 'Ledger', spaceId: '900' } },
+        'GET /wiki/api/v2/pages/111/restriction-state': { body: { state: 'OPEN' } },
+        'GET /wiki/api/v2/spaces/900/permissions': { body: { results: [] } },
+        ...extra,
+      },
+    });
+  const ANONYMOUS = 'The app may not be able to tell whether people who are not signed in can read linked pages. Please check the anonymous access settings of the space and the site.';
+  it('asks for anonymous access to be checked', async () => {
+    const { warnings } = await scanConfluencePagesExposure(['111'], site());
+    expect(warnings).toEqual([ANONYMOUS]);
+  });
+  it('says who is counted when a page has viewing restrictions', async () => {
+    const { warnings, links } = await scanConfluencePagesExposure(['111'], site({ 'GET /wiki/api/v2/pages/111/restriction-state': { body: { state: 'VIEW_RESTRICTED' } } }));
+    expect(links[0].viewersUpperBound).toBe(true);
+    expect(warnings).toEqual([
+      'Confluence page 111 has viewing restrictions, or the app could not check for them. The app cannot list who is still allowed, so it counts everyone who can read the space. That may be more people than can open the page.',
+      ANONYMOUS,
+    ]);
   });
 });

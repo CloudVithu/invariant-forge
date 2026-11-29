@@ -105,7 +105,7 @@ export async function scanConfluencePagesExposure(pageIds: string[], api: Produc
       if (readers.unresolved || named.length < new Set(readers.groupIds).size) result.unresolvedPageIds.push(pageId);
       if (restricted) {
         result.warnings.push(
-          `Confluence page ${pageId} is view-restricted or its restriction state is unreadable; REST v2 does not list who remains, so space readers are used as an upper bound.`,
+          `Confluence page ${pageId} has viewing restrictions, or the app could not check for them. The app cannot list who is still allowed, so it counts everyone who can read the space. That may be more people than can open the page.`,
         );
       }
       if (readers.userIds.length) result.userReaders[pageId] = [...new Set(readers.userIds)];
@@ -123,7 +123,7 @@ export async function scanConfluencePagesExposure(pageIds: string[], api: Produc
     }
   }
   if (result.links.length) {
-    result.warnings.push('Confluence REST v2 does not clearly expose anonymous access; confirm anonymous settings in the space and site configuration.');
+    result.warnings.push('The app may not be able to tell whether people who are not signed in can read linked pages. Please check the anonymous access settings of the space and the site.');
   }
   return result;
 }

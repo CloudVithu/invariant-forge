@@ -126,7 +126,7 @@ The clean example's record code starts `16f0ba13` and ends `0961b96a`. The SOX e
 
 ## 6. Optional: connect an AI tool through MCP
 
-MCP lets an outside AI tool use the same four tools: **Check workflow rules**, **Show problem steps**, **Suggest a low-cost fix** and **Load an example**. Atlassian marks this feature as Preview. We tested it with Claude Code on one test site on 30 November 2026, before the tools were given their present names. We have not tested other MCP clients.
+MCP lets an outside AI tool use the same four tools: **Check workflow rules**, **Show problem steps**, **Suggest a low-cost fix** and **Load an example**. Atlassian marks this feature as Preview. We tested all four tools with Claude Code on one test site on 30 November 2026, with the app on both Jira and Confluence. We have not tested other MCP clients.
 
 **Before you start**
 
@@ -138,6 +138,7 @@ MCP lets an outside AI tool use the same four tools: **Check workflow rules**, *
 1. Open `admin.atlassian.com` and go to **Apps**, your site, then **Connected apps**.
 2. Open **Invariant**. If the app is installed on both Jira and Confluence, there are two entries.
 3. On each entry, scroll to **TOOLS**, click **Enable tools** and confirm. You need to turn tools on for **every** Invariant entry. In our test, while the Confluence entry was off, the tool list did not load.
+4. Check that each entry says **Enabled**. Do not rely on one switch changing the other: in our tests a newly added Confluence entry started off. Once, turning on the Jira entry also turned on the Confluence entry.
 
 **Connect Claude Code**
 
@@ -160,7 +161,7 @@ The SOX example has 6 problems and no record code. The clean example's code is t
 
 **When you finish**
 
-1. Click **Disable tools** on every Invariant entry.
+1. Click **Disable tools** on every Invariant entry, and check that each says **Disabled**. In our test, turning off the Jira entry did not turn off the Confluence entry.
 2. Run `claude mcp remove invariant` in the same folder.
 3. Remove Claude Code's access at `id.atlassian.com/manage-profile/apps`.
 

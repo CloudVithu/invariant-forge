@@ -185,7 +185,7 @@ Up to 29 November 2026, on a development install and on a second site installed 
 - with an earlier version, the approval gate judging one person who was missing from the last scan;
 - deleting your own data, purging a saved check, and one weekly privacy report;
 - Rovo, on the development site only;
-- MCP with Claude Code on the second site: all four tools with the app on Jira only, and one tool with it also on Confluence, once tool access was on for both. This was on 30 November, before the tools were given their present names.
+- MCP with Claude Code on the second site, on 30 November: all four tools, with the app on Jira and Confluence and tool access on for both.
 
 **Not tried on real Jira:** MCP with any other client; applying a workflow change from the app; creating an example workflow from the app; blocking a person identified as external; a confidential item with a linked Confluence page; and erasing a closed account.
 

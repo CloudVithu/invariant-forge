@@ -36,7 +36,7 @@ On 29 November 2026, `forge eligibility` reported the production version as elig
 | **The user's MCP client** (for example Claude Code or Cursor) | The same action results | The user connects that client through Atlassian MCP and calls a tool |
 | Atlassian Personal Data Reporting | Stored account IDs, each with the time its data was retrieved. No names | Weekly |
 
-An MCP client is outside Atlassian, so a user who connects one sends those results to it. External access is off until an administrator turns it on, separately for each installation of the app. In our test the sign-in asked for **Read, Write, and Search** on the user's behalf. That is more than the four tools need, and we have not verified how Atlassian limits it. The tool code makes no Jira or Confluence call; one tool replaces the caller's own working copy. That is the user's choice and is governed by the site's MCP settings. The app itself initiates no such transfer.
+An MCP client is outside Atlassian, so a user who connects one sends those results to it. External access is off until an administrator turns it on for the app's installations. Each installation shows its own switch, so check every one, both when turning access on and when turning it off. In our test the sign-in asked for **Read, Write, and Search** on the user's behalf. That is more than the four tools need, and we have not verified how Atlassian limits it. The tool code makes no Jira or Confluence call; one tool replaces the caller's own working copy. That is the user's choice and is governed by the site's MCP settings. The app itself initiates no such transfer.
 
 ## 3. Data read
 
@@ -146,7 +146,7 @@ Permission schemes, security levels, groups and Confluence are never written. Th
 
 - One scheduled weekly run on a development install, on 28 November. It reported 20 accounts, with no failed batch and no erasure failure. This used the weekly trigger, the reporting call and the storage key search. No account needed erasing or updating.
 - Deleting your own working data, and purging an enforced model, on a second site.
-- MCP with Claude Code on the second site, on 30 November, before the tools were given their present names. The tools returned results that matched the app.
+- MCP with Claude Code on the second site, on 30 November: all four tools, with the app on Jira and Confluence. The record codes, problem counts, problem steps and suggested fix that we compared matched the app.
 - The lookup of a person missing from the last scan, with an earlier version: for one such person, the gate blocked their self-approval. Long group lists and roles filled through a group were not tried.
 
 The [README](README.md#what-has-been-tried-on-real-jira) lists what else has and has not been tried.

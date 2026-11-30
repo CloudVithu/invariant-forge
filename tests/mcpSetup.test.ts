@@ -92,6 +92,11 @@ describe('the judge guide and the app', () => {
     expect(guide).not.toMatch(/not yet been tested/);
     expect(guide).not.toMatch(/console\/install\/|signature=/);
   });
+  it('says the tools were tried as they are now named, and to check every switch both ways', () => {
+    for (const path of ['JUDGE_TESTING_GUIDE.md', 'README.md', 'SECURITY_AND_PRIVACY.md']) expect(flat(readFileSync(path, 'utf8'))).not.toContain('before the tools were given their present names');
+    expect(flat(guide)).toContain('Check that each entry says **Enabled**');
+    expect(flat(guide)).toContain('check that each says **Disabled**');
+  });
   it('names the tools as the app does', () => {
     for (const name of ['Check workflow rules', 'Show problem steps', 'Suggest a low-cost fix', 'Load an example']) expect(guide).toContain(name);
   });

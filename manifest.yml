@@ -3,6 +3,13 @@ app:
   description: Checks Jira workflows and permissions for self-approval, external
     people at approval steps, stuck work, exposed confidential items and
     resolution mistakes, and suggests a low-cost fix.
+  rovo:
+    tag: invar
+    description: "Checks Jira workflows for risky approval and access paths, and suggests a low-cost fix."
+    keywords:
+      - workflow
+      - permissions
+      - approval
   runtime:
     name: nodejs22.x
     memoryMB: 512
@@ -82,7 +89,7 @@ modules:
         - load-regulated-blueprint
   action:
     - key: verify-governance-model
-      name: "Verify governance model"
+      name: "Check workflow rules"
       function: action-verify
       actionVerb: GET
       description: "Checks SOD-01, ESC-02, DLK-03, PHI-04 and INT-05 on the
@@ -92,28 +99,31 @@ modules:
       inputs:
         model:
           title: "Model"
-          description: "Which model to check: sox, hipaa, fda or clean for a blueprint,
-            or working for the model you loaded last. Defaults to working."
+          description: "Which model to check: sox, hipaa, fda or clean for a built-in
+            example, or working for the one you loaded last. Defaults to working."
           type: string
+          required: false
     - key: trace-escalation-witness
-      name: "Trace violation witness"
+      name: "Show problem steps"
       function: action-trace
       actionVerb: GET
-      description: "Returns the shortest step-by-step counterexample trace for each
-        violation of one invariant, or of all invariants when none is named."
+      description: "Returns the shortest step-by-step example for each problem found
+        by one check, or by all checks when none is named."
       inputs:
         model:
           title: "Model"
-          description: "Which model to check: sox, hipaa, fda or clean for a blueprint,
-            or working for the model you loaded last. Defaults to working."
+          description: "Which model to check: sox, hipaa, fda or clean for a built-in
+            example, or working for the one you loaded last. Defaults to working."
           type: string
+          required: false
         invariant:
-          title: "Invariant ID"
+          title: "Check ID"
           description: "One of INV-SOD-01, INV-ESC-02, INV-DLK-03, INV-PHI-04, INV-INT-05.
-            Leave empty to trace every violation."
+            Leave empty to show every problem."
           type: string
+          required: false
     - key: synthesize-milp-patch
-      name: "Synthesize minimum-blast-radius patch"
+      name: "Suggest a low-cost fix"
       function: action-repair
       actionVerb: GET
       description: "Finds the lowest-cost fix among the changes the solver offers
@@ -122,17 +132,18 @@ modules:
       inputs:
         model:
           title: "Model"
-          description: "Which model to repair: sox, hipaa, fda or clean for a
-            blueprint, or working for the model you loaded last. Defaults to
-            working."
+          description: "Which model to fix: sox, hipaa, fda or clean for a built-in
+            example, or working for the one you loaded last. Defaults to working."
           type: string
+          required: false
         includeNaiveComparison:
           title: "Include comparison"
           description: "True to include the naive revocation and Chvatal greedy comparison
             metrics. Defaults to true."
           type: boolean
+          required: false
     - key: load-regulated-blueprint
-      name: "Load regulated blueprint"
+      name: "Load an example"
       function: action-blueprint
       actionVerb: UPDATE
       description: "Loads a built-in example (SOX 404, HIPAA PHI, FDA 21 CFR Part 11
@@ -140,9 +151,10 @@ modules:
         you loaded before."
       inputs:
         framework:
-          title: "Framework"
-          description: "Which blueprint to load: sox, hipaa, fda or clean."
+          title: "Example"
+          description: "Which example to load: sox, hipaa, fda or clean."
           type: string
+          required: true
   scheduledTrigger:
     - key: invariant-privacy-cycle
       function: privacy-fn

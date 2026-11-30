@@ -28,7 +28,7 @@ export function cleanBlueprint(): GovernanceModel {
   const staff = ['change-authors', 'change-approvers', 'change-releasers', 'change-auditors'];
   return {
     modelId: 'blueprint-clean',
-    title: 'Reference Change Control (compliant)',
+    title: 'Reference Change Control (no planted mistakes)',
     framework: 'SOX_404',
     users: [
       person('cln-aut-1', 'Aiko Mori', ['change-authors']),

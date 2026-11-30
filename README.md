@@ -172,7 +172,7 @@ The tests include randomized comparison of the quotient against brute force, del
 |---|---|
 | **Apps for Specialized Industries** | Checks for change control in finance, healthcare and life sciences, with SOX, HIPAA and FDA 21 CFR Part 11 examples. Not compliance certification |
 | **Best Rovo agents** | `rovo:agent` with four actions backed by the app's own engine. The agent is instructed to report only what they return |
-| **Best app with Atlassian MCP** | `rovo:mcp` server with the same four tools. **Not yet tested on a real site** |
+| **Best app with Atlassian MCP** | `rovo:mcp` server with the same four tools. Tried with Claude Code on a test site: see below |
 
 ## What has been tried on real Jira
 
@@ -184,12 +184,14 @@ Up to 29 November 2026, on a development install and on a second site installed 
 - the work item panel, and reading one linked Confluence page;
 - with an earlier version, the approval gate judging one person who was missing from the last scan;
 - deleting your own data, purging a saved check, and one weekly privacy report;
-- Rovo, on the development site only.
+- Rovo, on the development site only;
+- MCP with Claude Code on the second site: all four tools with the app on Jira only, and one tool with it also on Confluence, once tool access was on for both. This was on 30 November, before the tools were given their present names.
 
-**Not tried on real Jira:** MCP; applying a workflow change from the app; creating an example workflow from the app; blocking a person identified as external; a confidential item with a linked Confluence page; and erasing a closed account.
+**Not tried on real Jira:** MCP with any other client; applying a workflow change from the app; creating an example workflow from the app; blocking a person identified as external; a confidential item with a linked Confluence page; and erasing a closed account.
 
 ## Limits
 
+- **MCP is an Atlassian Preview feature.** Tool access stays off until an administrator turns it on for every installation of the app. In our test the sign-in asked for Read, Write, and Search, which is more than the four tools need. Steps are in the [judge testing guide](JUDGE_TESTING_GUIDE.md#6-optional-connect-an-ai-tool-through-mcp).
 - **Rovo's answers are written by AI and can be wrong.** In one test it made up a record code. The app now says plainly when none exists, and the three tests that followed were correct. That does not guarantee later answers. Compare it with the app.
 - **Live scans infer** who is external, who is cleared, what each transition does (from its name) and which work is needed. Review them before relying on a result.
 - **One configuration at a time.** Projects are checked together only if they share a workflow, permission scheme and security level. Only the default workflow and one security level are analyzed.

@@ -10,6 +10,7 @@ Invariant checks a Jira workflow together with its permissions. It looks for fiv
 | The approval gate (section 4) | A **company-managed** test space where you can edit the workflow |
 | Linked page checks (optional) | Confluence on the same site, with the app installed on it |
 | Rovo (optional) | Rovo available on your site |
+| An outside AI tool through MCP (optional) | A site administrator, and an MCP client such as Claude Code. A test site and a test account are recommended |
 
 ## 1. Install
 
@@ -119,11 +120,49 @@ Open Rovo Chat and choose the agent **Invariant workflow checker**. Try:
 
 Rovo asks you to confirm before it loads an example. Loading replaces your own working copy in the app. It does not change Jira.
 
-The clean example's record code starts `cb19c398` and ends `e873a86d`. The SOX example has problems, so it has no record code.
+The clean example's record code starts `16f0ba13` and ends `0961b96a`. The SOX example has problems, so it has no record code.
 
 **Rovo writes its answers with AI and can be wrong.** Compare codes and numbers with the app's screens. The **Certificate and controls** tab has more prompts with copy buttons.
 
-The app also declares an MCP server with the same four tools. It has **not yet been tested** on a real site, so this guide has no steps for it.
+## 6. Optional: connect an AI tool through MCP
+
+MCP lets an outside AI tool use the same four tools: **Check workflow rules**, **Show problem steps**, **Suggest a low-cost fix** and **Load an example**. Atlassian marks this feature as Preview. We tested it with Claude Code on one test site on 30 November 2026, before the tools were given their present names. We have not tested other MCP clients.
+
+**Before you start**
+
+- Tool results go to the AI tool you connect. After a live scan, results from your own working copy can name real people, so name a built-in example in your requests.
+- The sign-in page asks for **Read, Write, and Search** on your behalf. That is more than these four tools need. The app's tool code makes no Jira or Confluence call, and only **Load an example** writes anything: it replaces your own working copy. We have not verified how Atlassian limits the access it grants. Use a test site and a test account.
+
+**Turn tool access on**
+
+1. Open `admin.atlassian.com` and go to **Apps**, your site, then **Connected apps**.
+2. Open **Invariant**. If the app is installed on both Jira and Confluence, there are two entries.
+3. On each entry, scroll to **TOOLS**, click **Enable tools** and confirm. You need to turn tools on for **every** Invariant entry. In our test, while the Confluence entry was off, the tool list did not load.
+
+**Connect Claude Code**
+
+1. In an empty folder, run this as one line:
+
+   ```
+   claude mcp add --transport http invariant https://mcp.atlassian.com/forge/cb47c25c-5876-42a2-a8a4-a34347f3e9c2
+   ```
+
+2. Start `claude`, enter `/mcp`, choose **invariant** and sign in. Choose only your test site.
+3. The list should show four tools. Let Claude Code ask before each tool use.
+
+**Try it**
+
+> Use only the invariant tools. Check the model "sox", list every problem with its check ID, and say whether there is a record code.
+
+> Use only the invariant tools. Check the model "clean" and give its exact record code.
+
+The SOX example has 6 problems and no record code. The clean example's code is the one given in section 5. An AI tool writes the answer and can be wrong, so compare it with the app's screens.
+
+**When you finish**
+
+1. Click **Disable tools** on every Invariant entry.
+2. Run `claude mcp remove invariant` in the same folder.
+3. Remove Claude Code's access at `id.atlassian.com/manage-profile/apps`.
 
 ## If something looks wrong
 
@@ -139,3 +178,4 @@ The app also declares an MCP server with the same four tools. It has **not yet b
 | The gate says your account was **not in any group or role** read by the last scan, or that your access cannot be established | Scan the space again |
 | **Unverified** beside a linked page | The reason is written below it |
 | **Apply the workflow changes to Jira and scan again** is greyed out | It needs a live scan and the Administer Jira permission |
+| An MCP client says it could not load the tools | Turn tools on for every Invariant entry, wait a minute, then reconnect |

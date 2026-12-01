@@ -7,9 +7,17 @@ import { asUserApi, confluence, jira, route, type ProductApi } from './productAp
  * that cannot be read is reported, so the caller can record it as unverified.
  */
 
+/** A link that looks like Confluence but was not read, listed so it is never mistaken for no link at all. */
+export interface UncheckedLink {
+  key: string;
+  title: string;
+  reason: string;
+}
+
 export interface IssueConfluenceLinks {
   pageIds: string[];
   links: Array<{ pageId: string; title: string }>;
+  unchecked: UncheckedLink[];
   warnings: string[];
 }
 
@@ -25,29 +33,98 @@ export interface ConfluenceExposure {
 
 const MAX_PAGES_SCANNED = 20;
 const MAX_PERMISSION_PAGES = 10;
-const PAGE_URL = /\/wiki\/(?:spaces\/[^/?#]+\/pages\/(\d+)|pages\/viewpage\.action\?(?:[^#]*&)?pageId=(\d+))/;
+const PAGE_PATH = /^\/wiki\/spaces\/[^/]+\/pages\/(\d+)(?:\/|$)/;
+const VIEW_PAGE_PATH = /^\/wiki\/pages\/viewpage\.action$/;
+const SHORT_PATH = /^\/wiki\/x\/([^/]*)\/?$/;
 
-function pageIdOf(link: any): string | null {
-  const fromUrl = PAGE_URL.exec(link.object?.url ?? '');
-  if (fromUrl) return fromUrl[1] ?? fromUrl[2];
-  if (link.application?.type !== 'com.atlassian.confluence') return null;
-  return /(?:^|&)pageId=(\d+)/.exec(link.globalId ?? '')?.[1] ?? null;
+const ANOTHER_SITE = 'This link is for another site, so the app did not check it.';
+const NO_PAGE = 'The app could not tell which page this link opens, so it did not check who can read it.';
+const SITE_UNKNOWN = 'The app could not confirm that this link is for your site, so it did not check it.';
+
+function parseUrl(value: unknown): URL | null {
+  try {
+    return new URL(String(value));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page number inside a /wiki/x/ short link: the number's bytes, lowest first, in base64 with "/" written
+ * "-", "+" written "_" and the trailing "A"s dropped. Atlassian publishes this for Server and Data Center;
+ * on Cloud we have compared it with one real page.
+ */
+function pageIdFromShortCode(code: string): string | null {
+  if (!/^[A-Za-z0-9_-]{1,11}$/.test(code)) return null;
+  const base64 = `${code.replace(/-/g, '/').replace(/_/g, '+').padEnd(11, 'A')}=`;
+  const id = Buffer.from(base64, 'base64').readBigUInt64LE();
+  return id > 0n ? id.toString() : null;
+}
+
+function pageIdFromAddress(url: URL): string | null {
+  if (VIEW_PAGE_PATH.test(url.pathname)) return /^\d+$/.exec(url.searchParams.get('pageId') ?? '')?.[0] ?? null;
+  const short = SHORT_PATH.exec(url.pathname);
+  if (short) return pageIdFromShortCode(short[1]);
+  return PAGE_PATH.exec(url.pathname)?.[1] ?? null;
+}
+
+const isPageShaped = (url: URL) => [VIEW_PAGE_PATH, SHORT_PATH, PAGE_PATH].some((shape) => shape.test(url.pathname));
+const UNDER_WIKI = /^\/wiki\//;
+
+const fromConfluence = (link: any) => link.application?.type === 'com.atlassian.confluence';
+
+/** Wide enough to need the site's address. */
+const mayBeConfluence = (link: any, url: URL | null) => fromConfluence(link) || (url !== null && UNDER_WIKI.test(url.pathname));
+
+/** Certain enough to list when it is not on this site: plenty of other websites have /wiki/ addresses. */
+const isConfluenceElsewhere = (link: any, url: URL | null) =>
+  fromConfluence(link) || (url !== null && (isPageShaped(url) || (url.hostname.endsWith('.atlassian.net') && UNDER_WIKI.test(url.pathname))));
+
+/** The host names this site answers to, or none when Jira does not say. */
+async function siteHosts(api: ProductApi): Promise<string[]> {
+  try {
+    const reply = await jira(api, route`/rest/api/3/serverInfo`);
+    if (!reply.ok) return [];
+    return [reply.data?.baseUrl, reply.data?.displayUrl, reply.data?.displayUrlConfluence].flatMap((address) => parseUrl(address)?.host || []);
+  } catch {
+    return [];
+  }
 }
 
 export async function scanIssueConfluenceLinks(issueKey: string, api: ProductApi = asUserApi()): Promise<IssueConfluenceLinks> {
+  const failed = (why: string): IssueConfluenceLinks => ({ pageIds: [], links: [], unchecked: [], warnings: [why] });
   let reply;
   try {
     reply = await jira(api, route`/rest/api/3/issue/${issueKey}/remotelink`);
   } catch (error) {
-    return { pageIds: [], links: [], warnings: [`Remote links of ${issueKey} could not be read: ${String(error)}`] };
+    return failed(`Remote links of ${issueKey} could not be read: ${String(error)}`);
   }
-  if (!reply.ok) return { pageIds: [], links: [], warnings: [`Remote links of ${issueKey} could not be read (${reply.status}).`] };
+  if (!reply.ok) return failed(`Remote links of ${issueKey} could not be read (${reply.status}).`);
+
+  const found = (Array.isArray(reply.data) ? reply.data : [])
+    .map((link: any, index: number) => ({ link, index, url: parseUrl(link.object?.url) }))
+    .filter(({ link, url }) => mayBeConfluence(link, url));
+  const hosts = found.length ? await siteHosts(api) : [];
+
   const links = new Map<string, string>();
-  for (const link of Array.isArray(reply.data) ? reply.data : []) {
-    const pageId = pageIdOf(link);
-    if (pageId && !links.has(pageId)) links.set(pageId, link.object?.title ?? `Page ${pageId}`);
+  const unchecked: UncheckedLink[] = [];
+  for (const { link, index, url } of found) {
+    // A page number means nothing without its site: another site's page 5 is not this site's page 5.
+    const ownSite = url !== null && hosts.includes(url.host);
+    if (!ownSite && !isConfluenceElsewhere(link, url)) continue;
+    const fromGlobalId = fromConfluence(link) ? /(?:^|&)pageId=(\d+)/.exec(link.globalId ?? '')?.[1] : undefined;
+    const pageId = ownSite ? (pageIdFromAddress(url) ?? fromGlobalId) : undefined;
+    if (pageId) {
+      if (!links.has(pageId)) links.set(pageId, link.object?.title ?? `Page ${pageId}`);
+      continue;
+    }
+    unchecked.push({
+      key: `link:${link.id ?? index}`,
+      title: link.object?.title ?? 'Confluence link',
+      reason: !hosts.length ? SITE_UNKNOWN : ownSite ? NO_PAGE : ANOTHER_SITE,
+    });
   }
-  return { pageIds: [...links.keys()], links: [...links].map(([pageId, title]) => ({ pageId, title })), warnings: [] };
+  return { pageIds: [...links.keys()], links: [...links].map(([pageId, title]) => ({ pageId, title })), unchecked, warnings: [] };
 }
 
 interface SpaceReaders {

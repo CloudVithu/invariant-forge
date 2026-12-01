@@ -533,9 +533,12 @@ describe('loadIssueHistory', () => {
   });
 });
 
+const SITE_ADDRESS = 'https://x.atlassian.net';
+
 describe('Confluence adapter', () => {
   const confluence = (over: Parameters<typeof mockApi>[0] = {}) =>
     mockApi({
+      'GET /rest/api/3/serverInfo': { body: { baseUrl: 'https://x.atlassian.net' } },
       'GET /rest/api/3/issue/FIN-1/remotelink': {
         body: [
           { id: 1, application: { type: 'com.atlassian.confluence' }, globalId: 'appId=abc&pageId=111', object: { title: 'Ledger', url: 'https://x.atlassian.net/wiki/pages/viewpage.action?pageId=111' } },
@@ -568,6 +571,84 @@ describe('Confluence adapter', () => {
     const r = await scanIssueConfluenceLinks('FIN-1', confluence());
     expect(r.pageIds).toEqual(['111', '222']);
     expect(r.warnings).toEqual([]);
+  });
+
+  /** One work item whose web links have the given addresses, shaped as Jira stores a link added by hand. */
+  const webLinks = (urls: string[], site: { status?: number; body?: unknown } = { body: { baseUrl: 'https://x.atlassian.net' } }) =>
+    mockApi({
+      'GET /rest/api/3/serverInfo': site,
+      'GET /rest/api/3/issue/FIN-1/remotelink': { body: urls.map((url, i) => ({ id: 10000 + i, application: {}, object: { url, title: `Link ${i + 1}` } })) },
+    });
+  const SITE = SITE_ADDRESS;
+  const OTHER_SITE = 'This link is for another site, so the app did not check it.';
+  const NO_PAGE = 'The app could not tell which page this link opens, so it did not check who can read it.';
+  const SITE_UNKNOWN = 'The app could not confirm that this link is for your site, so it did not check it.';
+
+  // Expected page numbers come from a separate encoder of Atlassian's published short-link method,
+  // except the first, which is a link and its full address as seen on a real Cloud site.
+  it.each([
+    ['AwAJ', '589827'],
+    ['-R4zlQ', '2503155453'],
+    ['_ikCFg', '369240570'],
+    ['e-IFKgE', '5000000123'],
+    ['AwAJ/', '589827'],
+    ['AwAJ?atlOrigin=abc', '589827'],
+  ])('reads the short link /wiki/x/%s as page %s', async (code, pageId) => {
+    const r = await scanIssueConfluenceLinks('FIN-1', webLinks([`${SITE}/wiki/x/${code}`]));
+    expect(r).toMatchObject({ pageIds: [pageId], links: [{ pageId, title: 'Link 1' }], unchecked: [] });
+  });
+
+  it('counts a page once when it is linked by both its short and its full address', async () => {
+    const r = await scanIssueConfluenceLinks('FIN-1', webLinks([`${SITE}/wiki/x/AwAJ`, `${SITE}/wiki/spaces/~abc/pages/589827/Gate+test+page`]));
+    expect(r).toMatchObject({ pageIds: ['589827'], unchecked: [] });
+  });
+
+  it.each([
+    'https://other.atlassian.net/wiki/spaces/FIN/pages/222/Spec',
+    'https://other.atlassian.net/wiki/x/AwAJ',
+    'https://other.atlassian.net/wiki/home',
+    'https://wiki.example.com/wiki/pages/viewpage.action?pageId=222',
+    'https://x.atlassian.net.example.com/wiki/spaces/FIN/pages/222/Spec',
+  ])('never reads another site\'s link as a page here: %s', async (url) => {
+    const r = await scanIssueConfluenceLinks('FIN-1', webLinks([url]));
+    expect(r.pageIds).toEqual([]);
+    expect(r.unchecked).toEqual([{ key: 'link:10000', title: 'Link 1', reason: OTHER_SITE }]);
+  });
+
+  it.each(['/wiki/display/FIN/Ledger', '/wiki/spaces/FIN/overview', '/wiki/x/A.B', '/wiki/x/AAAAAAAAAAAAAAAA', '/wiki/x/AAAA', '/wiki/spaces/FIN/pages/edit-v2/222'])(
+    'reports a Confluence link it cannot turn into a page, instead of dropping it: %s',
+    async (path) => {
+      const r = await scanIssueConfluenceLinks('FIN-1', webLinks([`${SITE}${path}`]));
+      expect(r.pageIds).toEqual([]);
+      expect(r.unchecked).toEqual([{ key: 'link:10000', title: 'Link 1', reason: NO_PAGE }]);
+    },
+  );
+
+  it('does not ask for the site address when no link could be a Confluence link', async () => {
+    const api = webLinks(['https://example.com/pages/333', 'https://x.atlassian.net/browse/FIN-2', 'not a url']);
+    expect(await scanIssueConfluenceLinks('FIN-1', api)).toEqual({ pageIds: [], links: [], unchecked: [], warnings: [] });
+    expect(api.calls.map((c) => c.path)).toEqual(['/rest/api/3/issue/FIN-1/remotelink']);
+  });
+
+  it.each([{ body: { baseUrl: SITE_ADDRESS } }, { status: 403 }])('ignores another website that only happens to use /wiki/ in its addresses', async (site) => {
+    const api = webLinks(['https://en.wikipedia.org/wiki/Separation_of_duties', 'https://docs.example.org/wiki/x'], site);
+    expect(await scanIssueConfluenceLinks('FIN-1', api)).toMatchObject({ pageIds: [], unchecked: [] });
+  });
+
+  it('reports an unreadable link on a custom site address too', async () => {
+    const api = webLinks(['https://docs.example.com/wiki/display/FIN/Ledger'], { body: { baseUrl: SITE_ADDRESS, displayUrlConfluence: 'https://docs.example.com' } });
+    expect((await scanIssueConfluenceLinks('FIN-1', api)).unchecked).toEqual([{ key: 'link:10000', title: 'Link 1', reason: NO_PAGE }]);
+  });
+
+  it.each(['displayUrl', 'displayUrlConfluence'])('accepts the site\'s custom address given as %s', async (field) => {
+    const api = webLinks(['https://docs.example.com/wiki/spaces/FIN/pages/222/Spec'], { body: { baseUrl: 'https://x.atlassian.net', [field]: 'https://docs.example.com' } });
+    expect(await scanIssueConfluenceLinks('FIN-1', api)).toMatchObject({ pageIds: ['222'], unchecked: [] });
+  });
+
+  it.each([{ status: 403 }, { body: {} }, { body: { baseUrl: 'not a url' } }])('reads no page when the site address is unavailable', async (site) => {
+    const r = await scanIssueConfluenceLinks('FIN-1', webLinks([`${SITE}/wiki/x/AwAJ`], site));
+    expect(r.pageIds).toEqual([]);
+    expect(r.unchecked).toEqual([{ key: 'link:10000', title: 'Link 1', reason: SITE_UNKNOWN }]);
   });
 
   it('maps space readers, following pagination and ignoring non-read grants', async () => {

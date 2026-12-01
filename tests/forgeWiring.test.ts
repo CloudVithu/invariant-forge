@@ -185,6 +185,8 @@ const ACCEPTED: Record<string, string[][]> = {
   'GET /rest/api/3/project/{}/role/{}': [['read:jira-work'], ['read:avatar:jira', 'read:group:jira', 'read:project-category:jira', 'read:project-role:jira', 'read:project:jira', 'read:user:jira']],
   'GET /rest/api/3/project/{}/securitylevel': [['read:jira-work'], ['read:issue-security-level:jira']],
   'GET /rest/api/3/resolution/search': [['read:jira-work'], ['read:resolution:jira']],
+  // Atlassian's OpenAPI file lists no OAuth scope and "Permissions required: None" (read 2026-12-01).
+  'GET /rest/api/3/serverInfo': [[]],
   'GET /rest/api/3/role': [['manage:jira-configuration'], ['read:avatar:jira', 'read:group:jira', 'read:project-category:jira', 'read:project-role:jira', 'read:project:jira', 'read:user:jira']],
   'POST /rest/api/3/workflows': [['manage:jira-configuration'], ['read:workflow:jira']],
   'POST /rest/api/3/workflows/create': [['manage:jira-configuration'], ['write:workflow:jira']],

@@ -474,6 +474,7 @@ describe('getIssueCompliancePanel', () => {
         changelog: { total: 1, histories: [{ id: '1', created: '2026-11-20T08:00:00.000+0000', author: { accountId: 'acc-dev-1', displayName: 'Dev One' }, items: [{ fieldId: 'status', from: '10000', to: '10001' }] }] },
       },
     },
+    'GET /rest/api/3/serverInfo': { body: { baseUrl: 'https://x' } },
     'GET /rest/api/3/issue/FIN-9/remotelink': { body: [{ application: { type: 'com.atlassian.confluence' }, globalId: 'appId=a&pageId=111', object: { title: 'Ledger', url: 'https://x/wiki/pages/viewpage.action?pageId=111' } }] },
     'GET /wiki/api/v2/pages/111': { body: { id: '111', title: 'Ledger', spaceId: '900' } },
     'GET /wiki/api/v2/pages/111/restriction-state': { body: { state: 'OPEN' } },
@@ -516,6 +517,21 @@ describe('getIssueCompliancePanel', () => {
     const r = await panel('acc-apr-1', { site: { overrides: { 'GET /wiki/api/v2/pages/111': { status: 403 } } } });
     expect(r.confluence.pages).toEqual([{ pageId: '111', title: 'Ledger', state: 'UNVERIFIED', exposedGroups: [], reason: 'The app could not read this page or who can open it.' }]);
     expect(r.confluence.warnings.length).toBeGreaterThan(0);
+  });
+  it('lists a link it could not check as unverified, instead of saying no page is linked', async () => {
+    const link = { id: 10000, application: {}, object: { title: 'Old ledger', url: 'https://x/wiki/display/FIN/Ledger' } };
+    const r = await panel('acc-apr-1', { site: { overrides: { 'GET /rest/api/3/issue/FIN-9/remotelink': { body: [link] } } } });
+    expect(r.confluence.pages).toEqual([
+      { pageId: 'link:10000', title: 'Old ledger', state: 'UNVERIFIED', exposedGroups: [], reason: 'The app could not tell which page this link opens, so it did not check who can read it.' },
+    ]);
+  });
+  it('lists checked and unchecked links together', async () => {
+    const links = [
+      { id: 10000, application: {}, object: { title: 'Other', url: 'https://other.atlassian.net/wiki/spaces/FIN/pages/222/Spec' } },
+      { id: 10001, application: {}, object: { title: 'Ledger', url: 'https://x/wiki/spaces/FIN/pages/111/Ledger' } },
+    ];
+    const r = await panel('acc-apr-1', { site: { overrides: { 'GET /rest/api/3/issue/FIN-9/remotelink': { body: links } } } });
+    expect(r.confluence.pages.map((p: any) => [p.pageId, p.state])).toEqual([['111', 'EXPOSED'], ['link:10000', 'UNVERIFIED']]);
   });
   it('reports a proof certificate for a compliant live configuration', async () => {
     const workflow = liveWorkflow();

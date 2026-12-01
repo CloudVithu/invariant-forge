@@ -410,7 +410,8 @@ const EXTERNAL_GROUP = /contractor|vendor|external|partner|outsourc|guest/i;
 async function linkedPageExposure(api: ProductApi, issueKey: string, model: GovernanceModel | undefined) {
   const linked = await scanIssueConfluenceLinks(issueKey, api);
   const warnings = [...linked.warnings];
-  if (linked.pageIds.length === 0) return { pages: [] as PanelPage[], warnings };
+  const notChecked: PanelPage[] = linked.unchecked.map(({ key, title, reason }) => ({ pageId: key, title, state: 'UNVERIFIED', exposedGroups: [], reason }));
+  if (linked.pageIds.length === 0) return { pages: notChecked, warnings };
   const exposure = await scanConfluencePagesExposure(linked.pageIds, api);
   warnings.push(...exposure.warnings);
 
@@ -456,7 +457,7 @@ async function linkedPageExposure(api: ProductApi, issueKey: string, model: Gove
       ...(state === 'UNVERIFIED' ? { reason: doubts.join(' ') } : {}),
     });
   }
-  return { pages, warnings };
+  return { pages: [...pages, ...notChecked], warnings };
 }
 
 const NOT_IN_SCAN =

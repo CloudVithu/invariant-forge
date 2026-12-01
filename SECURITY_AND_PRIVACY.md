@@ -45,6 +45,7 @@ An MCP client is outside Atlassian, so a user who connects one sends those resul
 | Jira configuration | Projects, workflows, statuses, permission schemes, roles, security levels, groups and their members, field and resolution lists |
 | Single accounts, during a scan | Account type and display name (`GET /rest/api/3/user`, as the user, who needs Browse users and groups), for at most 100 accounts that a role, a permission, a rule or the project lead names and no group listing described, including the person scanning where no listing did |
 | A Jira issue | Status, security level, assignee, reporter, creator, project, remote links, and change history |
+| Jira site information | Only when a work item has a link that may be to Confluence: the site's addresses (`GET /rest/api/3/serverInfo`), to confirm the link is for this site. A page number from any other site is not read. Not stored |
 | Confluence | Title, space and restriction state of linked or named pages, and space permissions |
 
 The app does not request issue summaries, descriptions, comments or attachments, or page bodies. Change history can contain old field values. It is processed in memory to find status changes and is not stored.

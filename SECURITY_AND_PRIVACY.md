@@ -143,10 +143,11 @@ Permission schemes, security levels, groups and Confluence are never written. Th
 
 **Published:** a [privacy policy](https://github.com/CloudVithu/invariant-legal/blob/main/privacy.md) and a [support page](https://github.com/CloudVithu/invariant-legal/blob/main/support.md), which says how to report a security problem.
 
-**Seen on real Jira,** up to 29 November 2026:
+**Seen on real Jira,** up to 2 December 2026:
 
 - One scheduled weekly run on a development install, on 28 November. It reported 20 accounts, with no failed batch and no erasure failure. This used the weekly trigger, the reporting call and the storage key search. No account needed erasing or updating.
 - Deleting your own working data, and purging an enforced model, on a second site.
+- The install by sharing link on a second and a third site. The third followed the judge guide step by step on 1 and 2 December: the approval gate blocked a self-approval, and a linked Confluence page was read by its full and by its short address. To tell whether a link is for this site, the app reads the site's own addresses (`GET /rest/api/3/serverInfo`) and reads no page number from any other site.
 - MCP with Claude Code on the second site, on 30 November: all four tools, with the app on Jira and Confluence. The record codes, problem counts, problem steps and suggested fix that we compared matched the app.
 - The lookup of a person missing from the last scan, with an earlier version: for one such person, the gate blocked their self-approval. Long group lists and roles filled through a group were not tried.
 

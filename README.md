@@ -180,15 +180,16 @@ Invariant's two screens include open-source code: `react`, `react-dom`, `lodash`
 
 ## What has been tried on real Jira
 
-Up to 29 November 2026, on a development install and on a second site installed through a sharing link:
+Up to 2 December 2026, on a development install, on a second site installed through a sharing link, and on a third, new site on which the judge guide was followed step by step:
 
 - the built-in examples, a suggested fix tested on a copy, and the record code;
 - live scans of company-managed spaces and one team-managed space;
-- the approval gate in audit-open and in enforce-closed, including a blocked self-approval and an approval by a second account;
-- the work item panel, and reading one linked Confluence page;
+- the approval gate in audit-open and in enforce-closed, including a blocked self-approval and an approval by a second account, and the blocked self-approval again on the third site;
+- the work item panel, and reading a linked Confluence page by its full address and by its short address (`/wiki/x/`);
+- the judge guide, sections 1 to 4.5, followed by someone who had not used the app, on a new free Jira site (1 and 2 December);
 - with an earlier version, the approval gate judging one person who was missing from the last scan;
 - deleting your own data, purging a saved check, and one weekly privacy report;
-- Rovo, on the development site only;
+- Rovo, on the development site only. It does not appear on a free Jira site;
 - MCP with Claude Code on the second site, on 30 November: all four tools, with the app on Jira and Confluence and tool access on for both.
 
 **Not tried on real Jira:** MCP with any other client; applying a workflow change from the app; creating an example workflow from the app; blocking a person identified as external; a confidential item with a linked Confluence page; and erasing a closed account.

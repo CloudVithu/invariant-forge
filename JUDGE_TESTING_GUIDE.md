@@ -9,7 +9,7 @@ Invariant checks a Jira workflow together with its permissions. It looks for fiv
 | The built-in examples (sections 1 to 3) | A Jira Cloud site where you are a Jira administrator. No spaces, groups or setup |
 | The approval gate (section 4) | A **company-managed** test space where you can edit the workflow |
 | Linked page checks (optional) | Confluence on the same site, with the app installed on it |
-| Rovo (optional) | Rovo available on your site |
+| Rovo (optional) | A site on a plan that includes Rovo. You then see **Ask Rovo** at the top of Jira. It did not appear on our free test site |
 | An outside AI tool through MCP (optional) | A site administrator, and an MCP client such as Claude Code. A test site and a test account are recommended |
 
 ## 1. Install
@@ -20,9 +20,10 @@ Invariant checks a Jira workflow together with its permissions. It looks for fiv
 
 ## 2. Open the app
 
-1. Click the **gear icon** and open Jira settings.
-2. Open **Marketplace apps**.
-3. In the left menu, under **Apps**, click **Invariant workflow checker**.
+1. Open Jira on your site at `https://YOUR-SITE.atlassian.net`. This is the address you chose when you made the site.
+2. Click the **gear icon** and open Jira settings.
+3. Open **Marketplace apps**.
+4. In the left menu, under **Apps**, click **Invariant workflow checker**.
 
 The same page may say that app management has moved to Administration. That message is from Jira. **Explore more apps** only searches the Marketplace, so the app will not be listed there.
 
@@ -32,9 +33,9 @@ The examples use invented people. Nothing in this section changes Jira.
 
 ### 3.1 Watch problems happen
 
-Click **SOX 404**. The result should say **6 problems found**.
+**SOX 404** is selected when the app first opens. If another example is selected, click **SOX 404**. The result should say **6 problems found**.
 
-1. On **Problems, step by step**, select **Workflow deadlock** (`INV-DLK-03`) and press **Play**. The work item moves into *Emergency Hold*.
+1. On **Problems, step by step**, select **Workflow deadlock** (`INV-DLK-03`), if it is not already selected, and press **Play**. The work item moves into *Emergency Hold*.
 2. Read the box below: **The diagram shows a way out, but nobody can use it.** One transition leaves the status, but the lock table shows that none of the 12 users can pass all the locks.
 3. Select `INV-ESC-02` and press **Play**. A vendor engineer writes their own name into the approver field, submits the work and then approves it.
 
@@ -54,18 +55,22 @@ The lowest cost means the lowest among the changes the app offers. In the HIPAA 
 2. Click **Test the fix on a copy**. The result changes to **No problems found in 5 checks**.
 3. Click **Open Certificate and controls**. The record code starts `9bcc5a81` and ends `01630072`, and all five checks say **Passed**.
 4. Read the note under **Related controls**. The matching of checks to controls is our own. No auditor has reviewed it, and it is not a finding of compliance.
-5. Click **Undo the test changes** to bring the problems back.
+5. Click **Undo the test changes**, in the yellow bar at the top of the page, to bring the problems back.
 
 ## 4. Try the approval gate in your own space
 
 Use a test space. A **company-managed** space is needed here. In our test of a new team-managed space, the app found no step that it recognised as a submission or an approval.
 
+To make one, open **Spaces** in the left menu and click **+**. Under **Space templates**, choose **Kanban** and click **Use template**. On **Name your space**, give it a name, check that **How your space is managed** says **Company-managed**, and type a **Key**, for example `IGT`. Click **Next**. On **Bring your team along**, click **I'll do this later**. The examples below use `IGT`; use your own key.
+
 ### 4.1 Prepare the workflow
 
 The app guesses what each transition does from its **name**, so use these names.
 
-1. Add the statuses **In Review** and **Approved**. We tested with both in the **In progress** category.
-2. Add these transitions:
+First open the workflow editor. Go to `https://YOUR-SITE.atlassian.net/plugins/servlet/project-config/IGT/workflows`, with your own key in place of `IGT`, and click **Edit workflow**. This is **Space settings** > **Workflows**.
+
+1. Click **Add status** and add **In Review** and **Approved**. We tested with both in the **In progress** category, and with **Allow transitions from any status** left off.
+2. Click **Add Transition** and add these. In each, choose **From statuses** and **To status**, type the **Name**, and click **Create**:
 
 | Name | From | To |
 |---|---|---|
@@ -74,32 +79,34 @@ The app guesses what each transition does from its **name**, so use these names.
 | Reject | In Review | In Progress |
 
 3. Do not add a transition that lets any status move straight to **Approved**.
-4. Save the workflow.
+4. Click **Update workflow**, wait for **Workflow updated**, then click **Close**.
 
 ### 4.2 Scan the space
 
-1. In the app, click **Live site**, enter the space key under **Project keys**, and click **Scan live Jira + Confluence**. The scan only reads Jira.
-2. Look for **Saved this scan for** your key. If your settings let one person submit and approve, the problem list shows it.
-3. On **Certificate and controls**, read **Notes about this check**. It lists what the app guessed and what it did not check. A name that starts **Example:** stands for several people with the same relevant access.
+1. Go back to the tab where the app is open, or open the app again as in section 2. You do not need to refresh: each scan reads your current Jira settings.
+2. Click **Live site**. In **Project keys (optional)**, type your space key, for example `IGT`. Leave **Confluence page IDs (optional)** empty. Click **Scan live Jira + Confluence**. The scan only reads Jira.
+3. Look for **Saved this scan for** your key. If your settings let one person submit and approve, the problem list shows it.
+4. On **Certificate and controls**, read **Notes about this check**. It lists what the app guessed and what it did not check. A name that starts **Example:** stands for several people with the same relevant access. **Any other licensed user** stands for people who are in none of the groups the app read. On a new site it can appear next to your own name.
 
 ### 4.3 Add the gate
 
-1. In the workflow editor, select the **Approve** transition and add a rule.
-2. Under **Validate details**, choose **Invariant approval gate**. It needs no settings.
-3. Save the workflow.
+1. Open the workflow editor again, as in 4.1, and click the **Approve** label on the diagram.
+2. In the panel on the right, click **+** beside **Validate details**. Choose **Invariant approval gate**, click **Select**, then click **Add**. It needs no settings.
+3. Click **Update workflow**, wait for **Workflow updated**, then click **Close**.
 
 **Add it to Approve only. Never add it to Create**: the gate does not support that step, and in enforce-closed mode it would block all new work items.
 
-After you scan again, a note labelled **Approval gate** names **Approve**.
+Go back to the app and scan again, as in 4.2. The problem count stays the same, because the search for problems does not count on the gate to stop anything. A note labelled **Approval gate** names **Approve**.
 
 ### 4.4 See it block self-approval
 
 The mode under **Approval gate mode** is **Enforce-closed** unless you change it.
 
-1. Create a work item, move it to **In Progress**, then choose **Submit for approval**.
-2. On the work item, click the app's **hexagon icon** and choose **Invariant approval check**. It should say **Blocked: prior submitter or creator**.
-3. Choose **Approve**. Jira should say that the transition failed, with a message that starts **Invariant approval gate:** and explains that you cannot also approve it. The status stays **In Review**.
-4. Optional: ask a second person, who neither created nor submitted the item, to approve it. In our test, a second account could.
+1. Click **+ Create** at the top of Jira. Choose your space and the work type **Task**, type a summary such as `Gate test 1`, and click **Create**. Open the new work item.
+2. Use the status button on the work item to choose **In Progress**, then **Submit for approval**. Jira may say **Changes saved, but work item not visible**. This is normal: the board has no column for **In Review**.
+3. Click the app's **hexagon icon**, below the title, and choose **Invariant approval check**. Wait for it to load. It should say **Blocked: prior submitter or creator**.
+4. Use the status button to choose **Approve**. Jira should say that the transition failed, with a message that starts **Invariant approval gate:** and explains that you cannot also approve it. The status stays **In Review**.
+5. Optional: ask a second person, who neither created nor submitted the item, to approve it. In our test, a second account could.
 
 **Audit-open** mode never blocks. It records what it would have blocked in the app's logs, which only the app's owner can read.
 
@@ -107,12 +114,13 @@ When you finish, remove the rule from the workflow if you do not want it to stay
 
 ### 4.5 Linked pages (optional)
 
-1. Add a Confluence page to the work item as a web link.
-2. Open **Invariant approval check** again. It shows who the linked page may be open to. If it says **Unverified**, the reason appears below it.
+1. In Confluence, click **Create**, choose a page, give it a title such as `Gate test page`, and click **Publish**. Copy the page's address from the address bar. A short address that contains `/wiki/x/` also works.
+2. On your work item, click **+** under the title and choose **Add web link**. Paste the address and save it.
+3. In **Invariant approval check**, click **Check again**. It shows who the linked page may be open to. **Unverified** is a normal result, and the reason appears below it. In our test, a page in a personal space showed it.
 
 ## 5. Ask Rovo
 
-Open Rovo Chat and choose the agent **Invariant workflow checker**. Try:
+Rovo needs a site on a plan that includes it. It did not appear on our free test site, so we tested this on another site. If your site has it, click **Ask Rovo** at the top of Jira. At the top of the Rovo panel, click the agent's name or the small arrow beside it, and choose **Invariant workflow checker**. Try:
 
 > Load the SOX example, then check segregation of duties.
 

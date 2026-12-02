@@ -171,8 +171,12 @@ The tests include randomized comparison of the quotient against brute force, del
 | Category or bonus | What it rests on |
 |---|---|
 | **Apps for Specialized Industries** | Checks for change control in finance, healthcare and life sciences, with SOX, HIPAA and FDA 21 CFR Part 11 examples. Not compliance certification |
-| **Best Rovo agents** | `rovo:agent` with four actions backed by the app's own engine. The agent is instructed to report only what they return |
+| **Best Agents** | `rovo:agent` with four actions backed by the app's own engine. The agent is instructed to report only what they return |
 | **Best app with Atlassian MCP** | `rovo:mcp` server with the same four tools. Tried with Claude Code on a test site: see below |
+
+## Licences
+
+Invariant's two screens include open-source code: `react`, `react-dom`, `lodash`, `tslib` and `iframe-resizer`. Their licence texts are in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), and the same file is shipped inside both built screens.
 
 ## What has been tried on real Jira
 

@@ -276,7 +276,7 @@ function compilePostFunctions(t: RawTransition, gaps: InputGap[], fieldGaps: Com
       case 'system:change-assignee':
         if (p.type === 'to-current-user') actions.push('system:assign-to-current-user');
         else if (p.type === 'to-unassigned') actions.push('system:clear-assignee');
-        else assigneeGap(`assigns the issue ${p.type ?? 'to another user'}`);
+        else assigneeGap(`assigns the work item ${p.type ?? 'to another user'}`);
         break;
       case 'system:update-field': {
         const set = (p.value ?? '').trim() !== '';
@@ -304,7 +304,7 @@ function compilePostFunctions(t: RawTransition, gaps: InputGap[], fieldGaps: Com
         unread.ruleKeys.push(rule.ruleKey);
         break;
       default:
-        gaps.push({ code: 'UNMODELED_TRANSITION_ACTION', message: `Transition "${t.name}" runs ${rule.ruleKey}, whose effects on the issue are not modeled.`, blocksProof: false });
+        gaps.push({ code: 'UNMODELED_TRANSITION_ACTION', message: `Transition "${t.name}" runs ${rule.ruleKey}, whose effects on the work item are not modeled.`, blocksProof: false });
         unread.ruleKeys.push(rule.ruleKey);
     }
   }

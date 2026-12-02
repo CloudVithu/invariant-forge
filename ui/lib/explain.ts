@@ -130,7 +130,7 @@ export function whyMissed(v: Violation, model: GovernanceModel): Explanation {
       headline: gates.empty ? 'The diagram shows a way out, but nobody can use it' : 'The diagram shows a way out, but nobody who gets here can use it',
       body: gates.empty
         ? `An exit is drawn from "${gates.statusName}" (${gates.exits.map((e) => `"${e.name}"`).join(', ')}), so a check that only counts arrows passes it (out-degree ${v.outDegree}). Each lock, ${locks}, opens for somebody or is open to all, but no one person can open them together: 0 of ${model.users.filter((u) => u.kind !== 'page-reader').length} users can leave.`
-        : `Somebody could pass every lock in the right circumstances, but no reachable state of an issue in "${gates.statusName}" puts them in those circumstances.`,
+        : `Somebody could pass every lock in the right circumstances, but no reachable state of a work item in "${gates.statusName}" puts them in those circumstances.`,
       gates,
     };
   }
@@ -160,13 +160,13 @@ export function whyMissed(v: Violation, model: GovernanceModel): Explanation {
     case 'creationBlocked':
       return {
         headline: 'The create step is drawn, but its condition lets nobody through',
-        body: 'The diagram has a first transition, so it looks complete. Testing its condition for every group of users shows that none of them can create an issue.',
+        body: 'The diagram has a first transition, so it looks complete. Testing its condition for every group of users shows that none of them can create a work item.',
         gates: null,
       };
     case 'confluence':
       return {
         headline: 'The leak is outside Jira, so a Jira permission report does not show it',
-        body: `The security level on the issue is never bypassed. The same information is read from a linked Confluence page instead, because ${last?.enablingClause ?? 'its viewers include uncleared people'}. Checking each product separately passes both.`,
+        body: `The security level on the work item is never bypassed. The same information is read from a linked Confluence page instead, because ${last?.enablingClause ?? 'its viewers include uncleared people'}. Checking each product separately passes both.`,
         gates: null,
       };
     case 'admit':

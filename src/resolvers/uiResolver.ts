@@ -470,9 +470,9 @@ async function issuePanel(
   issueKey: string,
   modeOf: (projectKey: string) => Promise<ValidatorMode>,
 ): Promise<unknown | Failure> {
-  if (!ISSUE_KEY.test(issueKey)) return fail('Invalid issue key.');
+  if (!ISSUE_KEY.test(issueKey)) return fail('Invalid work item key.');
   // Read as the user first: someone who cannot see the issue learns nothing about it.
-  const issue = required(await jira(api, route`/rest/api/3/issue/${issueKey}?fields=status,security,assignee,reporter,creator,project`), `issue ${issueKey}`);
+  const issue = required(await jira(api, route`/rest/api/3/issue/${issueKey}?fields=status,security,assignee,reporter,creator,project`), `work item ${issueKey}`);
   const fields = issue.fields ?? {};
   const projectKey: string = fields.project?.key ?? issueKey.slice(0, issueKey.lastIndexOf('-'));
   const statusId = String(fields.status?.id ?? '');
@@ -506,7 +506,7 @@ async function issuePanel(
   if (!model || !verification) {
     sod = { canCurrentUserApprove: null, reason: 'There is no saved check for this project, so we cannot say whether you can approve.', priorSubmitters: [] };
   } else if (!history) {
-    sod = { canCurrentUserApprove: null, reason: `The issue history could not be read: ${historyError}`, priorSubmitters: [] };
+    sod = { canCurrentUserApprove: null, reason: `The work item history could not be read: ${historyError}`, priorSubmitters: [] };
   } else {
     const authorship = analyzeAuthorship(history, model);
     const priorSubmitters = authorship.currentSubmitters.map(({ accountId: id, displayName, transitionName, at }) => ({ accountId: id, displayName, transitionName, at }));
@@ -549,7 +549,7 @@ async function issuePanel(
           );
         if (gate.result && permitted) {
           allowed = true;
-          reason = `You may execute "${t.name}": this issue's history does not show it as your own work, and no other finding blocks it.`;
+          reason = `You may execute "${t.name}": this work item's history does not show it as your own work, and no other finding blocks it.`;
           break;
         }
         reason = gate.result

@@ -369,7 +369,7 @@ export async function scanLiveJiraGovernance(options: ScanOptions = {}, api: Pro
     const level =
       primary.levels.find((l) => /confiden|restrict|phi|sensitive|secret/i.test(l.name)) ?? primary.levels.find((l) => l.isDefault) ?? primary.levels[0];
     if (primary.levels.length > 1) gap('ONLY_ONE_SECURITY_LEVEL', `Only issue security level "${level.name}" was analyzed.`, false);
-    if (!level.isDefault) gap('SECURITY_LEVEL_NOT_DEFAULT', `Level "${level.name}" is not the project default; issues are modeled as secured from creation.`, false);
+    if (!level.isDefault) gap('SECURITY_LEVEL_NOT_DEFAULT', `Level "${level.name}" is not the project default; work items are modeled as secured from creation.`, false);
     const members: RawHolder[] = [];
     let failed = 0;
     for (let startAt = 0, pages = 0; pages < 5; pages++) {

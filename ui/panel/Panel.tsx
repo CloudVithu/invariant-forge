@@ -44,7 +44,7 @@ export function Panel() {
             {error}
           </Banner>
         ) : (
-          <Working>Checking this issue.</Working>
+          <Working>Checking this work item.</Working>
         )}
       </main>
     );
@@ -114,7 +114,7 @@ export function Panel() {
             </Pill>
           </p>
           {confluence.pages.length === 0 ? (
-            <p className="hint">No Confluence pages are linked to this issue.</p>
+            <p className="hint">No Confluence pages are linked to this work item.</p>
           ) : (
             <ul className="pages">
               {confluence.pages.map((p) => {

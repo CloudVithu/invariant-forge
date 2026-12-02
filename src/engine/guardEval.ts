@@ -355,7 +355,7 @@ export function evalMove(
 export function describeHolder(h: PermissionHolderSpec): string {
   switch (h.type) {
     case 'anyone':
-      return 'anyone';
+      return 'every licensed user';
     case 'group':
       return `group ${h.parameter}`;
     case 'projectRole':

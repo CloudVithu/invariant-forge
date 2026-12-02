@@ -467,7 +467,7 @@ class Exploration {
         {
           key: `INV-PHI-04|admit|${this.own.sig}|${key}`,
           invariant: 'INV-PHI-04',
-          title: 'Uncleared user admitted to a confidential issue',
+          title: 'Uncleared user admitted to a confidential work item',
           description: `An uncleared user becomes an effective viewer through security level holder ${key}.`,
           goal: { kind: 'admit', holder: key, browse },
           subject: { archetypeId: this.own.id },
@@ -500,7 +500,7 @@ class Exploration {
           key: `INV-SOD-01|${this.own.sig}|${t.id}`,
           invariant: 'INV-SOD-01',
           title: 'One user both submits and approves',
-          description: `A single user can submit and approve the same issue, completing the pair with "${t.name}".`,
+          description: `A single user can submit and approve the same work item, completing the pair with "${t.name}".`,
           goal: { kind: 'sod' },
           subject: { ...here, archetypeId: this.own.id },
         },
@@ -513,8 +513,8 @@ class Exploration {
         {
           key: `INV-PHI-04|drop|${t.id}`,
           invariant: 'INV-PHI-04',
-          title: 'Security level removed from a confidential issue',
-          description: `Transition "${t.name}" clears the security level and exposes the issue to every project browser.`,
+          title: 'Security level removed from a confidential work item',
+          description: `Transition "${t.name}" clears the security level and exposes the work item to every project browser.`,
           goal: { kind: 'securityDrop' },
           subject: here,
         },
@@ -532,7 +532,7 @@ class Exploration {
         {
           key: `INV-INT-05|${done ? 'unresolvedDone' : 'resolvedActive'}|${t.id}`,
           invariant: 'INV-INT-05',
-          title: done ? 'Completed without a resolution' : 'Active issue still carries a resolution',
+          title: done ? 'Completed without a resolution' : 'Active work item still carries a resolution',
           description: done
             ? `Transition "${t.name}" reaches DONE status "${status.name}" with no resolution set.`
             : `Transition "${t.name}" reaches active status "${status.name}" with the resolution still set.`,
@@ -598,8 +598,8 @@ class Exploration {
         {
           key: 'INV-DLK-03|creation',
           invariant: 'INV-DLK-03',
-          title: 'Nobody can create an issue',
-          description: 'Every initial transition is unsatisfiable for every user, so no issue can enter the workflow.',
+          title: 'Nobody can create a work item',
+          description: 'Every initial transition is unsatisfiable for every user, so no work item can enter the workflow.',
           goal: { kind: 'creationBlocked' },
           subject: {},
         },
@@ -733,7 +733,7 @@ class Exploration {
           key: `INV-DLK-03|${status.id}`,
           invariant: 'INV-DLK-03',
           title: 'Workflow deadlock',
-          description: `Status "${status.name}" is reachable, but no user can ever move an issue out of it.`,
+          description: `Status "${status.name}" is reachable, but no user can ever move a work item out of it.`,
           goal: { kind: 'deadlock' },
           subject: { statusId: status.id },
         },
@@ -782,7 +782,7 @@ function runtimeGateNote(model: GovernanceModel): string | null {
   if (disabled.length) parts.push(`Jira reports it as disabled on ${names(disabled)}.`);
   const creating = gated.filter((t) => t.type === 'initial');
   if (creating.length) {
-    parts.push(`It does not support a create transition: in enforce-closed it blocks every issue creation through ${names(creating)}. Remove it from there.`);
+    parts.push(`It does not support a create transition: in enforce-closed it blocks every new work item through ${names(creating)}. Remove it from there.`);
   }
   return parts.join(' ');
 }
@@ -936,7 +936,7 @@ export function verifyGovernanceModel(model: GovernanceModel, options: VerifyOpt
   }
   if (creationUnproven) {
     const dependsOn = whyUnproven(model, model.transitions.filter((t) => t.type === 'initial'));
-    warnings.push({ code: 'PROGRESS_UNDECIDABLE', message: `Creating an issue ${dependsOn}, so it is not proven that issues can be created.` });
+    warnings.push({ code: 'PROGRESS_UNDECIDABLE', message: `Creating a work item ${dependsOn}, so it is not proven that work items can be created.` });
   }
   const approvals = model.transitions.filter((t) => t.transitionClass === 'approve');
   if (complete && approvals.length > 0 && !approvals.some((t) => fired.has(t.id))) {

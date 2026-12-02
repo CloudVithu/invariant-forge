@@ -230,7 +230,7 @@ describe('what an unproven-progress warning blames', () => {
 
   it('judges creation by the create transitions, not by a gate elsewhere', () => {
     const text = warning(soleExit(inGroup('devs'), true, opaque));
-    const creation = text.split('\n').find((line) => line.startsWith('Creating an issue'))!;
+    const creation = text.split('\n').find((line) => line.startsWith('Creating a work item'))!;
     expect(creation).toContain('a rule that cannot be decided');
     expect(creation).not.toContain('Invariant gate');
   });

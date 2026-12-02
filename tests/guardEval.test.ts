@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   Tri,
   applyMove,
+  describeHolder,
   canEditFields,
   evalCondition,
   evalTransition,
@@ -12,6 +13,7 @@ import {
   isVisible,
   type Facts,
 } from '../src/engine/guardEval';
+import { enumerateKnobs } from '../src/engine/knobs';
 import type { ConditionNode, ConditionRule } from '../src/types/governance';
 import { all, any, byId, cleanModel, group, inGroup, inRole, isApproverField, isAssignee, opaque, user, variant } from './fixtures';
 
@@ -202,5 +204,23 @@ describe('applyMove', () => {
   it('derives facts from the concrete state', () => {
     const f = factsFor(user('dev-1', []), 'CHG', { ...start(), assignee: 'dev-1', approver: 'dev-2', reporter: 'dev-1' });
     expect(f).toMatchObject({ isAssignee: true, isApprover: false, isReporter: true, assigneeEmpty: false, approverEmpty: false });
+  });
+});
+
+describe('an open grant is described for the person reading it', () => {
+  // In Jira, "Anyone" can mean the public. The app counts every licensed user, so it says that.
+  const open = variant((x) => (x.permissionGrants.TRANSITION_ISSUES = [{ type: 'anyone' }]));
+  it('names who it covers', () => {
+    expect(describeHolder({ type: 'anyone' })).toBe('every licensed user');
+  });
+  it('says so in the reason a step is allowed', () => {
+    const e = explainTransition(open, { ...byId(open.transitions, 'submit'), conditions: undefined }, facts());
+    expect(e.clause).toContain('TRANSITION_ISSUES via every licensed user');
+    expect(e.clause).not.toMatch(/\banyone\b/);
+  });
+  it('says so in the repairs it offers', () => {
+    const labels = enumerateKnobs(open).map((k) => k.label);
+    expect(labels).toContain('Revoke TRANSITION_ISSUES from every licensed user');
+    expect(labels.join('\n')).not.toMatch(/\banyone\b/);
   });
 });

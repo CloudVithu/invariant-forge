@@ -20,7 +20,7 @@ function statusChangesOf(histories: any[]): StatusChange[] {
 
 /** One issue's status history. Throws when the issue cannot be read; flags a history it could not finish. */
 export async function loadIssueHistory(issueKey: string, api: ProductApi = asUserApi()): Promise<IssueHistory> {
-  const issue = required(await jira(api, route`/rest/api/3/issue/${issueKey}?expand=changelog&fields=creator,status`), `issue ${issueKey}`);
+  const issue = required(await jira(api, route`/rest/api/3/issue/${issueKey}?expand=changelog&fields=creator,status`), `work item ${issueKey}`);
   let histories: any[] = issue.changelog?.histories ?? [];
   const total: number = issue.changelog?.total ?? histories.length;
   let complete = histories.length >= total;

@@ -4,7 +4,7 @@ import type { GovernanceModel } from '../../src/types/governance';
 import { exampleOfGroup, gatePatterns, whyMissed, type ExitGates } from '../lib/explain';
 import { plural } from '../lib/format';
 import { allClear, progressUnproven, testedCount } from '../lib/verdict';
-import { followsOneActor, parseStateSummary, registerTimeline, type RegisterKey } from '../lib/stateSummary';
+import { followsOneActor, parseStateSummary, registerTimeline, selfHint, type RegisterKey } from '../lib/stateSummary';
 import { Banner, Icon, Pill } from '../shared/components';
 import { Canvas, Legend } from './Canvas';
 
@@ -148,7 +148,7 @@ function Player({ violation, model, step, setStep, playing, setPlaying }: { viol
                     </div>
                   ))}
                 </dl>
-                {candidate && <p className="hint">{'"self", submitted and approved follow '}{candidate}.</p>}
+                {candidate && <p className="hint">{selfHint(candidate)}</p>}
               </>
             ) : summary?.kind === 'page' ? (
               <dl>

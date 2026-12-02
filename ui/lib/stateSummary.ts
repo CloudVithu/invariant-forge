@@ -33,6 +33,9 @@ export interface RegisterCell {
   changed: boolean;
 }
 
+/** The line under the state table when one person's run is shown: what "self" and the two yes-or-no cells mean. */
+export const selfHint = (name: string) => `"self" means ${name}. "Submitted" and "Approved" show whether ${name} has done those steps.`;
+
 /** Whether the finding is about what one person can do, rather than about the issue itself. */
 export function followsOneActor({ goal }: Violation): boolean {
   return goal.kind === 'sod' || goal.kind === 'escalation' || goal.kind === 'admit';

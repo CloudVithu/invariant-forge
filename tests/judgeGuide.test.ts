@@ -41,6 +41,7 @@ const APP_LABELS = [
   'Invariant approval check',
   'Invariant workflow checker',
   'Blocked: prior submitter or creator',
+  'Not assessed',
 ];
 
 /** Names of things in Jira, Confluence and Rovo that the guide tells the judge to click, taken from real screens. */
@@ -77,6 +78,10 @@ const OTHER_LABELS = [
   'Publish',
   'Add web link',
   'Ask Rovo',
+  'Space settings',
+  'People',
+  'Add people',
+  'Member',
 ];
 
 describe('the judge guide', () => {

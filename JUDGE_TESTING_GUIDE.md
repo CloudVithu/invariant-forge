@@ -106,7 +106,7 @@ The mode under **Approval gate mode** is **Enforce-closed** unless you change it
 2. Use the status button on the work item to choose **In Progress**, then **Submit for approval**. Jira may say **Changes saved, but work item not visible**. This is normal: the board has no column for **In Review**.
 3. Click the app's **hexagon icon**, below the title, and choose **Invariant approval check**. Wait for it to load. It should say **Blocked: prior submitter or creator**.
 4. Use the status button to choose **Approve**. Jira should say that the transition failed, with a message that starts **Invariant approval gate:** and explains that you cannot also approve it. The status stays **In Review**.
-5. Optional: ask a second person, who neither created nor submitted the item, to approve it. In our test, a second account could.
+5. Optional: ask a second person, who neither created nor submitted the item, to approve it. In our test, a second account could. If the approval check says **Not assessed** for that person, see the last table in this guide.
 
 **Audit-open** mode never blocks. It records what it would have blocked in the app's logs, which only the app's owner can read.
 
@@ -185,6 +185,7 @@ The SOX example has 6 problems and no record code. The clean example's code is t
 | No control under **Related controls** | A control is listed only when all of its checks were tested and passed. **Not shown** gives the reason |
 | **Not scanned yet** in the approval check | There is no saved check for this space. A Jira administrator needs to scan it. In enforce-closed mode, the gate blocks until then |
 | The gate says your account was **not in any group or role** read by the last scan, or that your access cannot be established | Scan the space again |
+| **Not assessed** in the approval check, for a person who joined after the last scan | The app did not read that person, so it does not say they may approve. Add them under **Space settings**, **People**, **Add people** (role **Member**), scan the space again, then reload the work item. The gate still checks their real access when they click **Approve** |
 | **Unverified** beside a linked page | The reason is written below it |
 | **Apply the workflow changes to Jira and scan again** is greyed out | It needs a live scan and the Administer Jira permission |
 | An MCP client says it could not load the tools | Turn tools on for every Invariant entry, wait a minute, then reconnect |
